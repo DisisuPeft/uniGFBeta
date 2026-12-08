@@ -35,16 +35,19 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-gray-100">
-      <div className="flex justify-between items-center h-14 px-4 sm:px-6 gap-4">
+      {/* overflow-hidden: el logo no debe poder desbordarse fuera de esta
+          barra de 56px — si lo hace, invade la primera fila del sidebar de
+          abajo e intercepta sus clics (mismo bug que en dash/nav-bar.tsx). */}
+      <div className="flex justify-between items-center h-14 px-4 sm:px-6 gap-4 overflow-hidden">
         {/* Logo */}
         <Link href="/dashboard" className="flex items-center shrink-0">
           <Image
-            src="/assets/logo/f-academy.webp"
+            src="/assets/logo/f-academy-crop.webp"
             alt="Farrera Academy"
-            width={160}
-            height={160}
+            width={245}
+            height={89}
             loading="eager"
-            className="h-[120px] w-auto object-contain"
+            className="h-12 w-auto object-contain"
           />
         </Link>
 

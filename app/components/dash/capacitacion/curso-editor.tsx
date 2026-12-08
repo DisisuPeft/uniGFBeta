@@ -11,13 +11,14 @@ import {
   Edit2,
   CheckCircle2,
   Circle,
-  GripVertical,
   BookOpen,
   Loader2,
   Check,
   X,
   ClipboardList,
   Zap,
+  Settings2,
+  Menu,
 } from "lucide-react";
 import Swal from "sweetalert2";
 import {
@@ -31,6 +32,7 @@ import {
   useCreateTemaMutation,
   useUpdateTemaMutation,
   useDeleteTemaMutation,
+  useGetBloquesByTemaQuery,
   useGetEvaluacionesByCursoQuery,
   useGetEvaluacionesByModuloQuery,
   useCreateEvaluacionMutation,
@@ -61,11 +63,9 @@ import {
   Curso,
   CursoForm,
   Modulo,
-  ModuloForm,
   Tema,
   TemaForm,
   Evaluacion,
-  EvaluacionForm,
   Pregunta,
   OpcionPregunta,
 } from "@/redux/features/types/capacitacion/types";
@@ -80,7 +80,17 @@ import {
   swapOrden,
   Cats,
 } from "./shared-ui";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { BloquesSection } from "./bloques/bloques-section";
+
+// ── Selección activa en el editor ────────────────────────────────
+
+type Selection =
+  | { kind: "info" }
+  | { kind: "tema"; moduloId: number; temaId: number }
+  | { kind: "evalModulo"; moduloId: number }
+  | { kind: "evalFinal" }
+  | { kind: "competencias" };
 
 // ── Main Editor ───────────────────────────────────────────────
 
@@ -93,6 +103,11 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
   const { data: tiposEvaluacion } = useGetTiposEvaluacionCatalogoQuery();
   const { data: nivelesComp } = useGetNivelesCompetenciaCatalogoQuery();
   const { data: competencias } = useGetCompetenciasCatalogoQuery();
+  const { data: modulos } = useGetModulosByCursoQuery(cursoId);
+
+  const [selection, setSelection] = useState<Selection>({ kind: "info" });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
 
   if (isLoading || !curso) {
     return (
@@ -102,7 +117,7 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
     );
   }
 
-  const cats = {
+  const cats: Cats = {
     statusList: statusList ?? [],
     tiposTema: tiposTema ?? [],
     tiposBloque: tiposBloque ?? [],
@@ -111,49 +126,891 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
     competencias: competencias ?? [],
   };
 
+  const STATUS_CLS: Record<string, string> = {
+    borrador: "bg-white/10 text-gray-200",
+    publicado: "bg-emerald-500/15 text-emerald-300",
+    archivado: "bg-red-500/15 text-red-300",
+  };
+  const statusCls =
+    STATUS_CLS[curso.status_nombre?.toLowerCase()] ?? "bg-white/10 text-gray-200";
+
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-5">
-      {/* Breadcrumb + back */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={() => router.push("/dashboard/capacitacion/cursos")}
-          className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Cursos
-        </button>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium text-gray-800 line-clamp-1">
-          {curso.titulo}
-        </span>
+    <div className="-m-6 sm:-m-8 w-[calc(100%+3rem)] sm:w-[calc(100%+4rem)] h-[calc(100vh-56px)] flex flex-col bg-[#F4F5F7] overflow-hidden">
+      {/* TOP BAR */}
+      <div className="h-14 flex-shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 bg-[#1A1D23] text-white">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={() => router.push("/dashboard/capacitacion/cursos")}
+            title="Volver a cursos"
+            className="p-1.5 -ml-1.5 rounded-lg hover:bg-white/10 text-gray-300 flex-shrink-0 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="lg:hidden p-1.5 rounded-lg hover:bg-white/10 text-gray-300 flex-shrink-0 transition-colors"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <p className="text-[11px] text-gray-400 leading-none">
+              Farrera Academy / Cursos
+            </p>
+            <p className="text-sm font-semibold leading-tight truncate max-w-[50vw]">
+              {curso.titulo}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <span
+            className={`text-xs font-medium px-2.5 py-1 rounded-full ${statusCls}`}
+          >
+            {curso.status_nombre}
+          </span>
+          <button
+            onClick={() => setConfigOpen(true)}
+            className="flex items-center gap-1.5 text-xs font-medium border border-white/15 hover:bg-white/10 rounded-lg px-3 py-1.5 transition-colors"
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+            Configurar
+          </button>
+        </div>
       </div>
 
-      {/* Info del curso */}
-      <CursoInfoCard curso={curso} statusList={cats.statusList} />
+      {/* BODY: 3 columns */}
+      <div className="flex-1 flex min-h-0">
+        {/* LEFT: estructura del curso — fija en desktop, hoja en móvil */}
+        <div className="hidden lg:flex lg:w-[300px] flex-shrink-0 bg-white border-r border-gray-200 flex-col">
+          <EstructuraSidebar
+            cursoId={cursoId}
+            modulos={modulos ?? []}
+            selection={selection}
+            onSelect={setSelection}
+            cats={cats}
+          />
+        </div>
+        <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+          <SheetContent side="left" className="p-0 w-[300px]">
+            <EstructuraSidebar
+              cursoId={cursoId}
+              modulos={modulos ?? []}
+              selection={selection}
+              onSelect={(s) => {
+                setSelection(s);
+                setSidebarOpen(false);
+              }}
+              cats={cats}
+            />
+          </SheetContent>
+        </Sheet>
 
-      {/* Módulos */}
-      <ModulosSection cursoId={cursoId} curso={curso} cats={cats} />
+        {/* CENTER */}
+        <div className="flex-1 min-w-0 overflow-y-auto">
+          <CenterPanel
+            selection={selection}
+            cursoId={cursoId}
+            curso={curso}
+            modulos={modulos ?? []}
+            cats={cats}
+          />
+        </div>
 
-      {/* Evaluación final */}
-      <EvaluacionFinalSection cursoId={cursoId} cats={cats} />
+        {/* RIGHT: propiedades — solo para una lección seleccionada */}
+        <div className="hidden xl:flex xl:w-[280px] flex-shrink-0 bg-white border-l border-gray-200 overflow-y-auto">
+          {selection.kind === "tema" ? (
+            <LeccionPropertiesPanel
+              key={selection.temaId}
+              moduloId={selection.moduloId}
+              temaId={selection.temaId}
+              cats={cats}
+            />
+          ) : (
+            <p className="p-4 text-xs text-gray-400">
+              Selecciona una lección para ver sus propiedades.
+            </p>
+          )}
+        </div>
+      </div>
 
-      {/* Competencias del curso */}
-      <CompetenciasSection cursoId={cursoId} cats={cats} />
+      {/* Configuración del curso */}
+      <Sheet open={configOpen} onOpenChange={setConfigOpen}>
+        <SheetContent side="right" className="sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Configuración del curso</SheetTitle>
+          </SheetHeader>
+          <div className="px-4 pb-4">
+            <CursoInfoForm
+              curso={curso}
+              statusList={cats.statusList}
+              onDone={() => setConfigOpen(false)}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
 
-// ── Curso Info Card ───────────────────────────────────────────
+// ── Sidebar: estructura del curso ───────────────────────────────
 
-function CursoInfoCard({
+function SidebarLeafButton({
+  label,
+  active,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`w-full text-left px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+        active ? "bg-[#EEF0FF] text-[#2B2FBD]" : "text-gray-600 hover:bg-gray-50"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function EstructuraSidebar({
+  cursoId,
+  modulos,
+  selection,
+  onSelect,
+  cats,
+}: {
+  cursoId: number;
+  modulos: Modulo[];
+  selection: Selection;
+  onSelect: (s: Selection) => void;
+  cats: Cats;
+}) {
+  const [createModulo, { isLoading: adding }] = useCreateModuloMutation();
+  const [updateModulo] = useUpdateModuloMutation();
+  const [showForm, setShowForm] = useState(false);
+  const [newTitulo, setNewTitulo] = useState("");
+  const [lastCreatedModuloId, setLastCreatedModuloId] = useState<number | null>(
+    null,
+  );
+
+  const ordered = [...modulos].sort((a, b) => a.orden - b.orden);
+
+  async function handleAdd() {
+    if (!newTitulo.trim()) return;
+    try {
+      const created = await createModulo({
+        titulo: newTitulo.trim(),
+        curso: cursoId,
+        orden: ordered.length + 1,
+        horas_teoricas: "0.00",
+        horas_practicas: "0.00",
+        tiene_evaluacion: false,
+        activo: true,
+      }).unwrap();
+      setLastCreatedModuloId(created.id);
+      setNewTitulo("");
+      setShowForm(false);
+    } catch {
+      Swal.fire({
+        icon: "error",
+        title: "Error",
+        text: "No se pudo crear el módulo.",
+      });
+    }
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="px-3 pt-3 pb-2">
+        <SidebarLeafButton
+          label="Información del curso"
+          active={selection.kind === "info"}
+          onClick={() => onSelect({ kind: "info" })}
+        />
+      </div>
+
+      <div className="px-4 pb-3 flex flex-col gap-2.5 border-b border-gray-100">
+        <p className="text-[11px] font-bold tracking-wide text-gray-400 uppercase">
+          Estructura del curso
+        </p>
+        {showForm ? (
+          <div className="flex flex-col gap-2">
+            <input
+              autoFocus
+              value={newTitulo}
+              onChange={(e) => setNewTitulo(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAdd();
+                }
+                if (e.key === "Escape") setShowForm(false);
+              }}
+              placeholder="Título del módulo"
+              className={inputCls}
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={handleAdd}
+                disabled={adding || !newTitulo.trim()}
+                className="flex-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#5B5FEF] rounded-lg disabled:opacity-50 transition-colors"
+              >
+                {adding ? "…" : "Agregar"}
+              </button>
+              <button
+                onClick={() => setShowForm(false)}
+                className="px-3 py-1.5 text-xs text-gray-500 bg-gray-100 rounded-lg transition-colors"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => setShowForm(true)}
+            className="w-full border-[1.5px] border-dashed border-gray-300 text-[#5B5FEF] text-xs font-semibold py-2.5 rounded-lg hover:bg-[#F0F1FF] transition-colors"
+          >
+            + Agregar módulo
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1">
+        {ordered.map((m, idx) => (
+          <ModuloNode
+            key={m.id}
+            modulo={m}
+            isFirst={idx === 0}
+            isLast={idx === ordered.length - 1}
+            defaultExpanded={m.id === lastCreatedModuloId}
+            selection={selection}
+            onSelect={onSelect}
+            onMoveUp={() => swapOrden(m, ordered[idx - 1], updateModulo)}
+            onMoveDown={() => swapOrden(m, ordered[idx + 1], updateModulo)}
+            cats={cats}
+          />
+        ))}
+      </div>
+
+      <div className="border-t border-gray-100 px-2.5 py-2 space-y-1">
+        <SidebarLeafButton
+          label="Evaluación final"
+          active={selection.kind === "evalFinal"}
+          onClick={() => onSelect({ kind: "evalFinal" })}
+        />
+        <SidebarLeafButton
+          label="Competencias del curso"
+          active={selection.kind === "competencias"}
+          onClick={() => onSelect({ kind: "competencias" })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ModuloNode({
+  modulo,
+  isFirst,
+  isLast,
+  defaultExpanded,
+  selection,
+  onSelect,
+  onMoveUp,
+  onMoveDown,
+  cats,
+}: {
+  modulo: Modulo;
+  isFirst: boolean;
+  isLast: boolean;
+  defaultExpanded: boolean;
+  selection: Selection;
+  onSelect: (s: Selection) => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  cats: Cats;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [editing, setEditing] = useState(false);
+  const [titulo, setTitulo] = useState(modulo.titulo);
+  const [updateModulo] = useUpdateModuloMutation();
+  const [deleteModulo] = useDeleteModuloMutation();
+
+  const { data } = useGetTemasByModuloQuery(modulo.id, { skip: !expanded });
+  const temas = [...(data ?? [])].sort((a, b) => a.orden - b.orden);
+
+  async function handleSaveTitulo() {
+    if (!titulo.trim() || titulo === modulo.titulo) {
+      setEditing(false);
+      return;
+    }
+    try {
+      await updateModulo({ id: modulo.id, body: { titulo: titulo.trim() } }).unwrap();
+    } catch {
+      Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
+    } finally {
+      setEditing(false);
+    }
+  }
+
+  async function handleDelete() {
+    const r = await Swal.fire({
+      icon: "warning",
+      title: "¿Eliminar módulo?",
+      text: `"${modulo.titulo}" y todo su contenido se eliminarán.`,
+      showCancelButton: true,
+      confirmButtonText: "Sí, eliminar",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#dc2626",
+    });
+    if (!r.isConfirmed) return;
+    try {
+      await deleteModulo(modulo.id).unwrap();
+    } catch {
+      Swal.fire({ icon: "error", title: "Error", text: "No se pudo eliminar." });
+    }
+  }
+
+  return (
+    <div>
+      <div
+        className="group flex items-center gap-2 px-2 py-2 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors"
+        onClick={() => setExpanded((v) => !v)}
+      >
+        {expanded ? (
+          <ChevronDown className="w-3 h-3 text-gray-400 flex-shrink-0" />
+        ) : (
+          <ChevronRight className="w-3 h-3 text-gray-400 flex-shrink-0" />
+        )}
+        <span className="w-[22px] h-[22px] rounded-md bg-[#EEF0FF] text-[#5B5FEF] text-[11px] font-bold flex items-center justify-center flex-shrink-0">
+          {modulo.orden}
+        </span>
+        {editing ? (
+          <input
+            autoFocus
+            value={titulo}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setTitulo(e.target.value)}
+            onBlur={handleSaveTitulo}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleSaveTitulo();
+              }
+              if (e.key === "Escape") setEditing(false);
+            }}
+            className="flex-1 min-w-0 text-[13.5px] font-semibold px-2 py-1 border border-[#5B5FEF] rounded-md focus:outline-none"
+          />
+        ) : (
+          <span className="flex-1 min-w-0 text-[13.5px] font-semibold text-gray-800 truncate">
+            {modulo.titulo}
+          </span>
+        )}
+        {!editing && (
+          <div
+            className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {!isFirst && (
+              <IconBtn onClick={onMoveUp} title="Subir">
+                <ChevronDown className="w-3 h-3 rotate-180" />
+              </IconBtn>
+            )}
+            {!isLast && (
+              <IconBtn onClick={onMoveDown} title="Bajar">
+                <ChevronDown className="w-3 h-3" />
+              </IconBtn>
+            )}
+            <IconBtn onClick={() => setEditing(true)} title="Renombrar">
+              <Edit2 className="w-3 h-3" />
+            </IconBtn>
+            <IconBtn onClick={handleDelete} danger title="Eliminar">
+              <Trash2 className="w-3 h-3" />
+            </IconBtn>
+          </div>
+        )}
+      </div>
+
+      {expanded && (
+        <div className="pl-[30px] pb-1.5 flex flex-col gap-0.5">
+          {temas.map((t) => (
+            <TemaLeaf
+              key={t.id}
+              tema={t}
+              active={selection.kind === "tema" && selection.temaId === t.id}
+              onSelect={() => onSelect({ kind: "tema", moduloId: modulo.id, temaId: t.id })}
+            />
+          ))}
+          <AddTemaInline
+            moduloId={modulo.id}
+            ordenBase={temas.length}
+            cats={cats}
+            onCreated={(id) => onSelect({ kind: "tema", moduloId: modulo.id, temaId: id })}
+          />
+          {modulo.tiene_evaluacion && (
+            <SidebarLeafButton
+              label="Evaluación del módulo"
+              active={selection.kind === "evalModulo" && selection.moduloId === modulo.id}
+              onClick={() => onSelect({ kind: "evalModulo", moduloId: modulo.id })}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TemaLeaf({
+  tema,
+  active,
+  onSelect,
+}: {
+  tema: Tema;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      onClick={onSelect}
+      style={{ borderLeft: active ? "2.5px solid #5B5FEF" : "2.5px solid transparent" }}
+      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
+        active ? "bg-[#EEF0FF]" : "hover:bg-gray-50"
+      }`}
+    >
+      <span
+        className={`w-[6px] h-[6px] rounded-full flex-shrink-0 ${
+          tema.activo ? "bg-emerald-400" : "bg-gray-300"
+        }`}
+      />
+      <span
+        className={`flex-1 min-w-0 text-[13px] truncate ${
+          active ? "text-[#2B2FBD] font-semibold" : "text-gray-700 font-medium"
+        }`}
+      >
+        {tema.titulo}
+      </span>
+      {tema.duracion_estimada && (
+        <span className="text-[10.5px] text-gray-400 flex-shrink-0">
+          {tema.duracion_estimada}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function AddTemaInline({
+  moduloId,
+  ordenBase,
+  cats,
+  onCreated,
+}: {
+  moduloId: number;
+  ordenBase: number;
+  cats: Cats;
+  onCreated: (id: number) => void;
+}) {
+  const [createTema, { isLoading: adding }] = useCreateTemaMutation();
+  const [showForm, setShowForm] = useState(false);
+  const [titulo, setTitulo] = useState("");
+
+  async function handleAdd() {
+    if (!titulo.trim()) return;
+    try {
+      const created = await createTema({
+        titulo: titulo.trim(),
+        modulo: moduloId,
+        orden: ordenBase + 1,
+        tipo: cats.tiposTema[0]?.id ?? 1,
+      }).unwrap();
+      setTitulo("");
+      setShowForm(false);
+      onCreated(created.id);
+    } catch {
+      Swal.fire({
+        icon: "error",
+        title: "Error",
+        text: "No se pudo crear la lección.",
+      });
+    }
+  }
+
+  if (!showForm) {
+    return (
+      <button
+        onClick={() => setShowForm(true)}
+        className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-semibold text-[#5B5FEF] hover:bg-[#F0F1FF] rounded-lg transition-colors"
+      >
+        <Plus className="w-3 h-3" />
+        Agregar lección
+      </button>
+    );
+  }
+
+  return (
+    <div className="px-1 py-1 flex flex-col gap-1.5">
+      <input
+        autoFocus
+        value={titulo}
+        onChange={(e) => setTitulo(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            handleAdd();
+          }
+          if (e.key === "Escape") setShowForm(false);
+        }}
+        placeholder="Título de la lección"
+        className={inputCls + " text-xs py-1.5"}
+      />
+      <div className="flex gap-1.5">
+        <button
+          onClick={handleAdd}
+          disabled={adding || !titulo.trim()}
+          className="flex-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#5B5FEF] rounded-md disabled:opacity-50 transition-colors"
+        >
+          {adding ? "…" : "Agregar"}
+        </button>
+        <button
+          onClick={() => setShowForm(false)}
+          className="px-2 py-1 text-[11px] text-gray-500 bg-gray-100 rounded-md transition-colors"
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Center panel ─────────────────────────────────────────────────
+
+function CenterPanel({
+  selection,
+  cursoId,
+  curso,
+  modulos,
+  cats,
+}: {
+  selection: Selection;
+  cursoId: number;
+  curso: Curso;
+  modulos: Modulo[];
+  cats: Cats;
+}) {
+  if (selection.kind === "info") {
+    return <InfoLanding curso={curso} />;
+  }
+
+  if (selection.kind === "evalFinal") {
+    return (
+      <div className="max-w-3xl mx-auto p-6 sm:p-10">
+        <EvaluacionFinalSection cursoId={cursoId} cats={cats} />
+      </div>
+    );
+  }
+
+  if (selection.kind === "competencias") {
+    return (
+      <div className="max-w-3xl mx-auto p-6 sm:p-10">
+        <CompetenciasSection cursoId={cursoId} cats={cats} />
+      </div>
+    );
+  }
+
+  if (selection.kind === "evalModulo") {
+    const mod = modulos.find((m) => m.id === selection.moduloId);
+    return (
+      <div className="max-w-3xl mx-auto p-6 sm:p-10 space-y-4">
+        <div className="text-xs text-gray-400">
+          {mod?.titulo ?? "Módulo"} <span className="mx-1">/</span>
+          <span className="text-[#5B5FEF] font-medium">Evaluación del módulo</span>
+        </div>
+        <SectionCard title="Evaluación del módulo" icon={ClipboardList}>
+          <EvaluacionModuloSection moduloId={selection.moduloId} cats={cats} />
+        </SectionCard>
+      </div>
+    );
+  }
+
+  // selection.kind === "tema"
+  const mod = modulos.find((m) => m.id === selection.moduloId);
+  return (
+    <TemaCenterPanel
+      key={selection.temaId}
+      moduloId={selection.moduloId}
+      temaId={selection.temaId}
+      moduloTitulo={mod?.titulo ?? "Módulo"}
+      cats={cats}
+    />
+  );
+}
+
+function TemaCenterPanel({
+  moduloId,
+  temaId,
+  moduloTitulo,
+  cats,
+}: {
+  moduloId: number;
+  temaId: number;
+  moduloTitulo: string;
+  cats: Cats;
+}) {
+  const { data } = useGetTemasByModuloQuery(moduloId);
+  const tema = (data ?? []).find((t) => t.id === temaId);
+  const [propsSheetOpen, setPropsSheetOpen] = useState(false);
+
+  if (!tema) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <Loader2 className="w-5 h-5 animate-spin text-gray-300" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto">
+      <div className="px-6 sm:px-10 pt-7 pb-4 border-b border-gray-200 bg-white flex items-start justify-between gap-3">
+        <div>
+          <div className="text-xs text-gray-400 flex items-center gap-1.5">
+            <span>{moduloTitulo}</span>
+            <span>/</span>
+            <span className="text-[#5B5FEF] font-medium">{tema.titulo}</span>
+          </div>
+          <div className="flex items-center gap-2.5 mt-1">
+            <h1 className="text-lg font-bold text-gray-900">{tema.titulo}</h1>
+            {!tema.activo && (
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                Oculta
+              </span>
+            )}
+          </div>
+        </div>
+        <button
+          onClick={() => setPropsSheetOpen(true)}
+          className="xl:hidden flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
+        >
+          <Settings2 className="w-3.5 h-3.5" />
+          Propiedades
+        </button>
+      </div>
+
+      <div className="px-6 sm:px-10 py-7">
+        <BloquesSection temaId={tema.id} cats={cats} />
+      </div>
+
+      <Sheet open={propsSheetOpen} onOpenChange={setPropsSheetOpen}>
+        <SheetContent side="right" className="p-0">
+          <LeccionPropertiesPanel moduloId={moduloId} temaId={temaId} cats={cats} />
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}
+
+// ── Right panel: propiedades de la lección ──────────────────────
+
+function LeccionPropertiesPanel({
+  moduloId,
+  temaId,
+  cats,
+}: {
+  moduloId: number;
+  temaId: number;
+  cats: Cats;
+}) {
+  const { data } = useGetTemasByModuloQuery(moduloId);
+  const temas = [...(data ?? [])].sort((a, b) => a.orden - b.orden);
+  const tema = temas.find((t) => t.id === temaId);
+  const idx = temas.findIndex((t) => t.id === temaId);
+  const { data: bloquesData } = useGetBloquesByTemaQuery(temaId);
+  const [updateTema, { isLoading: saving }] = useUpdateTemaMutation();
+  const [deleteTema] = useDeleteTemaMutation();
+
+  const [form, setForm] = useState<Partial<TemaForm>>(() => ({
+    titulo: tema?.titulo ?? "",
+    duracion_estimada: tema?.duracion_estimada ?? "",
+    tipo: tema?.tipo ?? cats.tiposTema[0]?.id ?? 1,
+    activo: tema?.activo ?? true,
+  }));
+
+  if (!tema) {
+    return <p className="p-4 text-xs text-gray-400">Cargando…</p>;
+  }
+  const activeTema = tema;
+
+  async function handleSave() {
+    try {
+      await updateTema({ id: activeTema.id, body: form }).unwrap();
+    } catch {
+      Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
+    }
+  }
+
+  async function handleDelete() {
+    const r = await Swal.fire({
+      icon: "warning",
+      title: "¿Eliminar lección?",
+      text: `"${activeTema.titulo}"`,
+      showCancelButton: true,
+      confirmButtonText: "Sí",
+      confirmButtonColor: "#dc2626",
+    });
+    if (r.isConfirmed)
+      await deleteTema(activeTema.id)
+        .unwrap()
+        .catch(() => {});
+  }
+
+  return (
+    <div className="flex flex-col gap-5 p-4">
+      <p className="text-[11px] font-bold tracking-wide text-gray-400 uppercase">
+        Propiedades de la lección
+      </p>
+
+      <Field label="Título">
+        <input
+          value={form.titulo ?? ""}
+          onChange={(e) => setForm((f) => ({ ...f, titulo: e.target.value }))}
+          className={inputCls}
+        />
+      </Field>
+
+      <Field label="Tipo">
+        <select
+          value={form.tipo}
+          onChange={(e) => setForm((f) => ({ ...f, tipo: Number(e.target.value) }))}
+          className={selectCls}
+        >
+          {cats.tiposTema.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.nombre}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <Field label="Duración estimada">
+        <input
+          value={form.duracion_estimada ?? ""}
+          onChange={(e) =>
+            setForm((f) => ({ ...f, duracion_estimada: e.target.value }))
+          }
+          placeholder="20 min"
+          className={inputCls}
+        />
+      </Field>
+
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={form.activo ?? true}
+          onChange={(e) => setForm((f) => ({ ...f, activo: e.target.checked }))}
+          className="rounded"
+        />
+        <span className="text-sm text-gray-600">Visible para estudiantes</span>
+      </label>
+
+      <button
+        onClick={handleSave}
+        disabled={saving}
+        className="px-4 py-2 text-sm font-medium text-white bg-[#1c2634] rounded-lg disabled:opacity-50 transition-colors"
+      >
+        {saving ? "Guardando…" : "Guardar"}
+      </button>
+
+      <hr className="border-gray-100" />
+
+      <p className="text-[11px] font-bold tracking-wide text-gray-400 uppercase">
+        Estado de la lección
+      </p>
+      <div className="flex flex-col gap-2.5 text-sm">
+        <div className="flex justify-between">
+          <span className="text-gray-400">Bloques</span>
+          <span className="font-semibold text-gray-700">
+            {bloquesData?.length ?? 0}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-gray-400">Posición</span>
+          <span className="font-semibold text-gray-700">
+            {idx + 1} de {temas.length}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex gap-2 pt-1">
+        {idx > 0 && (
+          <IconBtn onClick={() => swapOrden(tema, temas[idx - 1], updateTema)} title="Subir">
+            <ChevronDown className="w-3.5 h-3.5 rotate-180" />
+          </IconBtn>
+        )}
+        {idx < temas.length - 1 && (
+          <IconBtn onClick={() => swapOrden(tema, temas[idx + 1], updateTema)} title="Bajar">
+            <ChevronDown className="w-3.5 h-3.5" />
+          </IconBtn>
+        )}
+        <IconBtn onClick={handleDelete} danger title="Eliminar lección">
+          <Trash2 className="w-3.5 h-3.5" />
+        </IconBtn>
+      </div>
+    </div>
+  );
+}
+
+// ── Landing: información del curso ──────────────────────────────
+
+function InfoLanding({ curso }: { curso: Curso }) {
+  return (
+    <div className="max-w-2xl mx-auto p-6 sm:p-10 space-y-5">
+      <SectionCard title="Información del Curso" icon={BookOpen}>
+        <CursoInfoDisplay curso={curso} />
+      </SectionCard>
+      <p className="text-sm text-gray-400 text-center pt-2">
+        Selecciona una lección en el panel izquierdo para comenzar a editar su
+        contenido.
+      </p>
+    </div>
+  );
+}
+
+function CursoInfoDisplay({ curso }: { curso: Curso }) {
+  const STATUS_CLS: Record<string, string> = {
+    borrador: "bg-gray-100 text-gray-600",
+    publicado: "bg-emerald-50 text-emerald-700",
+    archivado: "bg-red-50 text-red-600",
+  };
+  const statusCls =
+    STATUS_CLS[curso.status_nombre?.toLowerCase()] ?? "bg-gray-100 text-gray-600";
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2.5 flex-wrap">
+        <h1 className="text-lg font-bold text-gray-900">{curso.titulo}</h1>
+        <span
+          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusCls}`}
+        >
+          {curso.status_nombre}
+        </span>
+      </div>
+      {curso.descripcion && (
+        <p className="text-sm text-gray-500">{curso.descripcion}</p>
+      )}
+      <p className="text-xs text-gray-400">{curso.duracion_horas} horas totales</p>
+    </div>
+  );
+}
+
+function CursoInfoForm({
   curso,
   statusList,
+  onDone,
 }: {
   curso: Curso;
   statusList: StatusCurso[];
+  onDone: () => void;
 }) {
   const [update, { isLoading: saving }] = useUpdateCursoMutation();
-  const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<CursoForm>({
     titulo: curso.titulo,
     descripcion: curso.descripcion ?? "",
@@ -165,753 +1022,69 @@ function CursoInfoCard({
   async function handleSave() {
     try {
       await update({ id: curso.id, body: form }).unwrap();
-      setEditing(false);
-    } catch {
-      Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
-    }
-  }
-
-  const STATUS_CLS: Record<string, string> = {
-    borrador: "bg-gray-100 text-gray-600",
-    publicado: "bg-emerald-50 text-emerald-700",
-    archivado: "bg-red-50 text-red-600",
-  };
-  const statusCls =
-    STATUS_CLS[curso.status_nombre?.toLowerCase()] ??
-    "bg-gray-100 text-gray-600";
-
-  return (
-    <SectionCard title="Información del Curso" icon={BookOpen}>
-      {editing ? (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
-              <Field label="Título" required>
-                <input
-                  value={form.titulo}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, titulo: e.target.value }))
-                  }
-                  className={inputCls}
-                />
-              </Field>
-            </div>
-            <div className="col-span-2">
-              <Field label="Descripción">
-                <textarea
-                  value={form.descripcion ?? ""}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, descripcion: e.target.value }))
-                  }
-                  rows={2}
-                  className={inputCls + " resize-none"}
-                />
-              </Field>
-            </div>
-            <Field label="Duración (horas)">
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                value={form.duracion_horas}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, duracion_horas: e.target.value }))
-                }
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Estado">
-              <select
-                value={form.status ?? 1}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, status: Number(e.target.value) }))
-                }
-                className={selectCls}
-              >
-                {statusList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nombre}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-          <div className="flex gap-2 pt-1">
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-white bg-[#1c2634] rounded-lg hover:bg-[#1c2634]/90 disabled:opacity-50 transition-colors"
-            >
-              {saving ? "Guardando…" : "Guardar"}
-            </button>
-            <button
-              onClick={() => setEditing(false)}
-              className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-lg font-bold text-gray-900">
-                {curso.titulo}
-              </h1>
-              <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusCls}`}
-              >
-                {curso.status_nombre}
-              </span>
-            </div>
-            {curso.descripcion && (
-              <p className="text-sm text-gray-500">{curso.descripcion}</p>
-            )}
-            <p className="text-xs text-gray-400">
-              {curso.duracion_horas} horas totales
-            </p>
-          </div>
-          <button
-            onClick={() => setEditing(true)}
-            className="flex-shrink-0 p-2 rounded-lg hover:bg-gray-100 transition-colors"
-          >
-            <Edit2 className="w-4 h-4 text-gray-500" />
-          </button>
-        </div>
-      )}
-    </SectionCard>
-  );
-}
-
-// ── Módulos ───────────────────────────────────────────────────
-
-function ModulosSection({
-  cursoId,
-  curso,
-  cats,
-}: {
-  cursoId: number;
-  curso: Curso;
-  cats: Cats;
-}) {
-  const { data } = useGetModulosByCursoQuery(cursoId);
-  const [createModulo, { isLoading: adding }] = useCreateModuloMutation();
-  const [updateModulo] = useUpdateModuloMutation();
-  const [deleteModulo] = useDeleteModuloMutation();
-
-  const [showForm, setShowForm] = useState(false);
-  const [lastCreatedModuloId, setLastCreatedModuloId] = useState<number | null>(null);
-  const [newForm, setNewForm] = useState<Omit<ModuloForm, "curso" | "orden">>({
-    titulo: "",
-    descripcion: "",
-    horas_teoricas: "0.00",
-    horas_practicas: "0.00",
-    tiene_evaluacion: false,
-    activo: true,
-  });
-
-  const modulos = [...(data ?? [])].sort((a, b) => a.orden - b.orden);
-
-  async function handleAdd() {
-    if (!newForm.titulo.trim()) return;
-    try {
-      const created = await createModulo({
-        ...newForm,
-        curso: cursoId,
-        orden: modulos.length + 1,
-      }).unwrap();
-      setLastCreatedModuloId(created.id);
-      setNewForm({
-        titulo: "",
-        descripcion: "",
-        horas_teoricas: "0.00",
-        horas_practicas: "0.00",
-        tiene_evaluacion: false,
-        activo: true,
-      });
-      setShowForm(false);
-    } catch {
-      Swal.fire({
-        icon: "error",
-        title: "Error",
-        text: "No se pudo crear el módulo.",
-      });
-    }
-  }
-
-  async function handleDelete(m: Modulo) {
-    const r = await Swal.fire({
-      icon: "warning",
-      title: "¿Eliminar módulo?",
-      text: `"${m.titulo}" y todo su contenido se eliminarán.`,
-      showCancelButton: true,
-      confirmButtonText: "Sí, eliminar",
-      cancelButtonText: "Cancelar",
-      confirmButtonColor: "#dc2626",
-    });
-    if (!r.isConfirmed) return;
-    try {
-      await deleteModulo(m.id).unwrap();
-    } catch {
-      Swal.fire({
-        icon: "error",
-        title: "Error",
-        text: "No se pudo eliminar.",
-      });
-    }
-  }
-
-  return (
-    <SectionCard title="Módulos" icon={GripVertical}>
-      <div className="space-y-3">
-        {modulos.map((m, idx) => (
-          <ModuloCard
-            key={m.id}
-            modulo={m}
-            isFirst={idx === 0}
-            isLast={idx === modulos.length - 1}
-            defaultExpanded={m.id === lastCreatedModuloId}
-            onMoveUp={() => swapOrden(m, modulos[idx - 1], updateModulo)}
-            onMoveDown={() => swapOrden(m, modulos[idx + 1], updateModulo)}
-            onDelete={() => handleDelete(m)}
-            cats={cats}
-          />
-        ))}
-
-        {showForm ? (
-          <div className="border border-dashed border-gray-300 rounded-xl p-4 space-y-3 bg-gray-50/50">
-            <p className="text-sm font-medium text-gray-700">Nuevo módulo</p>
-            <Field label="Título" required>
-              <input
-                autoFocus
-                value={newForm.titulo}
-                onChange={(e) =>
-                  setNewForm((f) => ({ ...f, titulo: e.target.value }))
-                }
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAdd(); } }}
-                placeholder="Introducción al Liderazgo"
-                className={inputCls}
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Horas teóricas">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={newForm.horas_teoricas}
-                  onChange={(e) =>
-                    setNewForm((f) => ({
-                      ...f,
-                      horas_teoricas: e.target.value,
-                    }))
-                  }
-                  className={inputCls}
-                />
-              </Field>
-              <Field label="Horas prácticas">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={newForm.horas_practicas}
-                  onChange={(e) =>
-                    setNewForm((f) => ({
-                      ...f,
-                      horas_practicas: e.target.value,
-                    }))
-                  }
-                  className={inputCls}
-                />
-              </Field>
-            </div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newForm.tiene_evaluacion}
-                onChange={(e) =>
-                  setNewForm((f) => ({
-                    ...f,
-                    tiene_evaluacion: e.target.checked,
-                  }))
-                }
-                className="rounded"
-              />
-              <span className="text-sm text-gray-600">
-                Incluir evaluación en este módulo
-              </span>
-            </label>
-            <div className="flex gap-2">
-              <button
-                onClick={handleAdd}
-                disabled={adding || !newForm.titulo.trim()}
-                className="px-4 py-2 text-sm font-medium text-white bg-[#1c2634] rounded-lg hover:bg-[#1c2634]/90 disabled:opacity-50 transition-colors"
-              >
-                {adding ? "Agregando…" : "Agregar módulo"}
-              </button>
-              <button
-                onClick={() => setShowForm(false)}
-                className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        ) : (
-          <AddBtn onClick={() => setShowForm(true)} label="Agregar módulo" />
-        )}
-      </div>
-    </SectionCard>
-  );
-}
-
-// ── Módulo Card ───────────────────────────────────────────────
-
-function ModuloCard({
-  modulo,
-  isFirst,
-  isLast,
-  defaultExpanded = false,
-  onMoveUp,
-  onMoveDown,
-  onDelete,
-  cats,
-}: {
-  modulo: Modulo;
-  isFirst: boolean;
-  isLast: boolean;
-  defaultExpanded?: boolean;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onDelete: () => void;
-  cats: Cats;
-}) {
-  const [updateModulo, { isLoading: saving }] = useUpdateModuloMutation();
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<Partial<ModuloForm>>({
-    titulo: modulo.titulo,
-    descripcion: modulo.descripcion ?? "",
-    horas_teoricas: modulo.horas_teoricas,
-    horas_practicas: modulo.horas_practicas,
-    tiene_evaluacion: modulo.tiene_evaluacion,
-  });
-
-  async function handleSave() {
-    try {
-      await updateModulo({ id: modulo.id, body: form }).unwrap();
-      setEditing(false);
+      onDone();
     } catch {
       Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
     }
   }
 
   return (
-    <div className="border border-gray-200 rounded-xl overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center gap-2 px-4 py-3 bg-white">
-        <span className="w-6 h-6 rounded-full bg-[#1c2634] text-white text-xs flex items-center justify-center font-bold flex-shrink-0">
-          {modulo.orden}
-        </span>
-        {editing ? (
-          <div className="flex-1 space-y-2">
-            <input
-              value={form.titulo ?? ""}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, titulo: e.target.value }))
-              }
-              className={inputCls}
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                placeholder="Horas teóricas"
-                value={form.horas_teoricas ?? ""}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, horas_teoricas: e.target.value }))
-                }
-                className={inputCls}
-              />
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                placeholder="Horas prácticas"
-                value={form.horas_practicas ?? ""}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, horas_practicas: e.target.value }))
-                }
-                className={inputCls}
-              />
-            </div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.tiene_evaluacion ?? false}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, tiene_evaluacion: e.target.checked }))
-                }
-                className="rounded"
-              />
-              <span className="text-xs text-gray-600">Incluir evaluación</span>
-            </label>
-            <div className="flex gap-2">
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="px-3 py-1.5 text-xs font-medium text-white bg-[#1c2634] rounded-lg disabled:opacity-50 transition-colors"
-              >
-                {saving ? "…" : "Guardar"}
-              </button>
-              <button
-                onClick={() => setEditing(false)}
-                className="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-100 rounded-lg transition-colors"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-800 truncate">
-              {modulo.titulo}
-            </p>
-            <p className="text-xs text-gray-400">
-              {modulo.horas_teoricas}h teóricas · {modulo.horas_practicas}h
-              prácticas
-            </p>
-          </div>
-        )}
-        {!editing && (
-          <div className="flex items-center gap-0.5 flex-shrink-0 ml-auto">
-            {!isFirst && (
-              <IconBtn onClick={onMoveUp} title="Subir">
-                <ChevronDown className="w-3.5 h-3.5 rotate-180" />
-              </IconBtn>
-            )}
-            {!isLast && (
-              <IconBtn onClick={onMoveDown} title="Bajar">
-                <ChevronDown className="w-3.5 h-3.5" />
-              </IconBtn>
-            )}
-            <IconBtn onClick={() => setEditing(true)}>
-              <Edit2 className="w-3.5 h-3.5" />
-            </IconBtn>
-            <IconBtn onClick={onDelete} danger>
-              <Trash2 className="w-3.5 h-3.5" />
-            </IconBtn>
-            <button
-              onClick={() => setExpanded((v) => !v)}
-              className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors text-gray-400"
-            >
-              {expanded ? (
-                <ChevronDown className="w-4 h-4" />
-              ) : (
-                <ChevronRight className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Body */}
-      {expanded && !editing && (
-        <div className="border-t border-gray-100 bg-gray-50/40 p-4 space-y-4">
-          <TemasSection moduloId={modulo.id} cats={cats} />
-          {modulo.tiene_evaluacion && (
-            <EvaluacionModuloSection moduloId={modulo.id} cats={cats} />
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── Temas ─────────────────────────────────────────────────────
-
-function TemasSection({ moduloId, cats }: { moduloId: number; cats: Cats }) {
-  const { data } = useGetTemasByModuloQuery(moduloId);
-  const [createTema, { isLoading: adding }] = useCreateTemaMutation();
-  const [updateTema] = useUpdateTemaMutation();
-  const [deleteTema] = useDeleteTemaMutation();
-
-  const [showForm, setShowForm] = useState(false);
-  const [lastCreatedTemaId, setLastCreatedTemaId] = useState<number | null>(null);
-  const [newForm, setNewForm] = useState<Omit<TemaForm, "modulo" | "orden">>({
-    titulo: "",
-    duracion_estimada: "",
-    tipo: cats.tiposTema[0]?.id ?? 1,
-  });
-
-  const temas = [...(data ?? [])].sort((a, b) => a.orden - b.orden);
-
-  async function handleAdd() {
-    if (!newForm.titulo.trim()) return;
-    try {
-      const created = await createTema({
-        ...newForm,
-        modulo: moduloId,
-        orden: temas.length + 1,
-      }).unwrap();
-      setLastCreatedTemaId(created.id);
-      setNewForm({
-        titulo: "",
-        duracion_estimada: "",
-        tipo: cats.tiposTema[0]?.id ?? 1,
-      });
-      setShowForm(false);
-    } catch {
-      Swal.fire({
-        icon: "error",
-        title: "Error",
-        text: "No se pudo crear el tema.",
-      });
-    }
-  }
-
-  return (
-    <div className="space-y-2">
-      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-        Temas
-      </p>
-      {temas.map((t, idx) => (
-        <TemaCard
-          key={t.id}
-          tema={t}
-          isFirst={idx === 0}
-          isLast={idx === temas.length - 1}
-          defaultExpanded={t.id === lastCreatedTemaId}
-          onMoveUp={() => swapOrden(t, temas[idx - 1], updateTema)}
-          onMoveDown={() => swapOrden(t, temas[idx + 1], updateTema)}
-          onDelete={async () => {
-            const r = await Swal.fire({
-              icon: "warning",
-              title: "¿Eliminar tema?",
-              text: `"${t.titulo}"`,
-              showCancelButton: true,
-              confirmButtonText: "Sí",
-              confirmButtonColor: "#dc2626",
-            });
-            if (r.isConfirmed)
-              await deleteTema(t.id)
-                .unwrap()
-                .catch(() => {});
-          }}
-          cats={cats}
+    <div className="space-y-3">
+      <Field label="Título" required>
+        <input
+          value={form.titulo}
+          onChange={(e) => setForm((f) => ({ ...f, titulo: e.target.value }))}
+          className={inputCls}
         />
-      ))}
-
-      {showForm ? (
-        <div className="border border-dashed border-gray-300 rounded-lg p-3 space-y-2 bg-white">
-          <Field label="Título" required>
-            <input
-              autoFocus
-              value={newForm.titulo}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, titulo: e.target.value }))
-              }
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAdd(); } }}
-              placeholder="¿Qué es el liderazgo?"
-              className={inputCls}
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Tipo">
-              <select
-                value={newForm.tipo}
-                onChange={(e) =>
-                  setNewForm((f) => ({ ...f, tipo: Number(e.target.value) }))
-                }
-                className={selectCls}
-              >
-                {cats.tiposTema.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.nombre}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Duración estimada">
-              <input
-                value={newForm.duracion_estimada ?? ""}
-                onChange={(e) =>
-                  setNewForm((f) => ({
-                    ...f,
-                    duracion_estimada: e.target.value,
-                  }))
-                }
-                placeholder="20 min"
-                className={inputCls}
-              />
-            </Field>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={handleAdd}
-              disabled={adding || !newForm.titulo.trim()}
-              className="px-3 py-1.5 text-xs font-medium text-white bg-[#1c2634] rounded-lg disabled:opacity-50 transition-colors"
-            >
-              {adding ? "…" : "Agregar tema"}
-            </button>
-            <button
-              onClick={() => setShowForm(false)}
-              className="px-3 py-1.5 text-xs text-gray-600 bg-gray-100 rounded-lg"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
-      ) : (
-        <AddBtn onClick={() => setShowForm(true)} label="Agregar tema" />
-      )}
-    </div>
-  );
-}
-
-// ── Tema Card ─────────────────────────────────────────────────
-
-function TemaCard({
-  tema,
-  isFirst,
-  isLast,
-  defaultExpanded = false,
-  onMoveUp,
-  onMoveDown,
-  onDelete,
-  cats,
-}: {
-  tema: Tema;
-  isFirst: boolean;
-  isLast: boolean;
-  defaultExpanded?: boolean;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onDelete: () => void;
-  cats: Cats;
-}) {
-  const [updateTema, { isLoading: saving }] = useUpdateTemaMutation();
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<Partial<TemaForm>>({
-    titulo: tema.titulo,
-    duracion_estimada: tema.duracion_estimada ?? "",
-    tipo: tema.tipo,
-  });
-
-  async function handleSave() {
-    try {
-      await updateTema({ id: tema.id, body: form }).unwrap();
-      setEditing(false);
-    } catch {
-      Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
-    }
-  }
-
-  return (
-    <div className="border border-gray-200 rounded-lg bg-white overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-2.5">
-        <span className="w-5 h-5 rounded-full bg-gray-200 text-gray-600 text-[10px] flex items-center justify-center font-bold flex-shrink-0">
-          {tema.orden}
-        </span>
-        {editing ? (
-          <div className="flex-1 space-y-2">
-            <input
-              value={form.titulo ?? ""}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, titulo: e.target.value }))
-              }
-              className={inputCls}
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={form.tipo}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, tipo: Number(e.target.value) }))
-                }
-                className={selectCls}
-              >
-                {cats.tiposTema.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.nombre}
-                  </option>
-                ))}
-              </select>
-              <input
-                value={form.duracion_estimada ?? ""}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, duracion_estimada: e.target.value }))
-                }
-                placeholder="Duración"
-                className={inputCls}
-              />
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="px-3 py-1 text-xs font-medium text-white bg-[#1c2634] rounded-lg disabled:opacity-50"
-              >
-                {saving ? "…" : "Guardar"}
-              </button>
-              <button
-                onClick={() => setEditing(false)}
-                className="px-3 py-1 text-xs text-gray-600 bg-gray-100 rounded-lg"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-800 truncate">
-              {tema.titulo}
-            </p>
-            <p className="text-xs text-gray-400">
-              {tema.tipo_nombre}
-              {tema.duracion_estimada ? ` · ${tema.duracion_estimada}` : ""}
-            </p>
-          </div>
-        )}
-        {!editing && (
-          <div className="flex items-center gap-0.5 flex-shrink-0 ml-auto">
-            {!isFirst && (
-              <IconBtn onClick={onMoveUp}>
-                <ChevronDown className="w-3 h-3 rotate-180" />
-              </IconBtn>
-            )}
-            {!isLast && (
-              <IconBtn onClick={onMoveDown}>
-                <ChevronDown className="w-3 h-3" />
-              </IconBtn>
-            )}
-            <IconBtn onClick={() => setEditing(true)}>
-              <Edit2 className="w-3 h-3" />
-            </IconBtn>
-            <IconBtn onClick={onDelete} danger>
-              <Trash2 className="w-3 h-3" />
-            </IconBtn>
-            <button
-              onClick={() => setExpanded((v) => !v)}
-              className="p-1 rounded hover:bg-gray-100 text-gray-400"
-            >
-              {expanded ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-        )}
+      </Field>
+      <Field label="Descripción">
+        <textarea
+          value={form.descripcion ?? ""}
+          onChange={(e) => setForm((f) => ({ ...f, descripcion: e.target.value }))}
+          rows={3}
+          className={inputCls + " resize-none"}
+        />
+      </Field>
+      <Field label="Duración (horas)">
+        <input
+          type="number"
+          min="0"
+          step="0.5"
+          value={form.duracion_horas}
+          onChange={(e) =>
+            setForm((f) => ({ ...f, duracion_horas: e.target.value }))
+          }
+          className={inputCls}
+        />
+      </Field>
+      <Field label="Estado">
+        <select
+          value={form.status ?? 1}
+          onChange={(e) => setForm((f) => ({ ...f, status: Number(e.target.value) }))}
+          className={selectCls}
+        >
+          {statusList.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.nombre}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="flex gap-2 pt-1">
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="px-4 py-2 text-sm font-medium text-white bg-[#1c2634] rounded-lg hover:bg-[#1c2634]/90 disabled:opacity-50 transition-colors"
+        >
+          {saving ? "Guardando…" : "Guardar"}
+        </button>
+        <button
+          onClick={onDone}
+          className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+        >
+          Cancelar
+        </button>
       </div>
-
-      {expanded && !editing && (
-        <div className="border-t border-gray-100 bg-gray-50/40 p-3">
-          <BloquesSection temaId={tema.id} cats={cats} />
-        </div>
-      )}
     </div>
   );
 }
@@ -966,7 +1139,7 @@ function EvaluacionModuloSection({
   }
 
   return (
-    <div className="space-y-2 border-t border-gray-200 pt-3 mt-3">
+    <div className="space-y-2">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
           Evaluación del módulo

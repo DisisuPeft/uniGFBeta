@@ -95,6 +95,8 @@ const sistemaApiSlice = apiSlice.injectEndpoints({
         empresaId
           ? `/sistema/dependencias/?empresa=${empresaId}&pagination=false`
           : `/sistema/dependencias/?pagination=false`,
+      transformResponse: (response: Dependencia[] | PaginatedResponse<Dependencia>) =>
+        Array.isArray(response) ? response : response.results,
       providesTags: [{ type: "Dependencia", id: "LIST" }],
     }),
     getDependencia: builder.query<Dependencia, number>({
@@ -199,6 +201,8 @@ const sistemaApiSlice = apiSlice.injectEndpoints({
         departamentoId
           ? `/sistema/puestos/?departamento=${departamentoId}&pagination=false`
           : `/sistema/puestos/?pagination=false`,
+      transformResponse: (response: Puesto[] | PaginatedResponse<Puesto>) =>
+        Array.isArray(response) ? response : response.results,
       providesTags: [{ type: "Puesto", id: "LIST" }],
     }),
     getPuesto: builder.query<Puesto, number>({

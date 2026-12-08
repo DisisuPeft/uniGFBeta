@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { BloqueForm } from "@/redux/features/types/capacitacion/types";
 import { inputCls, selectCls, Field, IconBtn } from "../shared-ui";
 import { normalizeTipo } from "./bloque-utils";
+import { RichTextEditable } from "@/app/components/plataforma/bloque-renderer";
 
 // ── Bloque Form Fields (dinámico por tipo) ────────────────────
 
@@ -218,13 +219,12 @@ export function BloqueFormFields({
     case "texto-tarjetas":
       return (
         <Field label="Texto introductorio (opcional)">
-          <textarea
-            autoFocus
+          <RichTextEditable
             value={form.texto ?? ""}
-            onChange={(e) => setForm((f) => ({ ...f, texto: e.target.value }))}
+            onChange={(v) => setForm((f) => ({ ...f, texto: v }))}
+            variante="prosa"
             placeholder="Texto que acompaña el bloque…"
-            rows={2}
-            className={inputCls + " resize-none"}
+            className=""
           />
         </Field>
       );

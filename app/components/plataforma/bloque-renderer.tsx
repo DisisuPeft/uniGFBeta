@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, Bold, Italic, Underline as UnderlineIcon, List as ListIcon, Link2, ZoomIn } from "lucide-react";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Underline from "@tiptap/extension-underline";
+import Link from "@tiptap/extension-link";
+import { sanitizeRichText, stripRichTextTags } from "@/app/components/dash/capacitacion/bloques/bloque-utils";
 import {
   BloqueContenido,
   ContenidoBloqueItemPlataforma,
@@ -78,27 +83,238 @@ function EditableTexto({
   );
 }
 
+// Editor de texto enriquecido (negrita/cursiva/subrayado/enlace/lista con
+// viñetas) que sustituye a EditableTexto en los campos cubiertos por esta
+// funcionalidad. Tiptap es dueño de su propio modelo de documento y de su
+// DOM — a diferencia de EditableTexto (un contentEditable no controlado que
+// solo sabe de texto plano), nunca compite con React por quién escribe en el
+// DOM, así que no puede reintroducir el bug del cursor que salta al inicio.
+// El contenido inicial se siembra una sola vez (igual que EditableTexto): no
+// se vuelve a escribir `value` en el editor en renders posteriores.
+//
+// La barra de formato es SIEMPRE visible (no flotante/contextual a la
+// selección): el formato HTML no es algo que todo instructor sepa que puede
+// agregar por su cuenta, así que el control tiene que anunciarse solo, no
+// descubrirse seleccionando texto a ciegas.
+export function RichTextEditable({
+  value,
+  onChange,
+  variante,
+  placeholder,
+  className,
+}: {
+  value: string;
+  onChange: (html: string) => void;
+  variante: "prosa" | "corto";
+  placeholder: string;
+  className: string;
+}) {
+  const [isEmpty, setIsEmpty] = useState(!value);
+  const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
+  const [linkDraft, setLinkDraft] = useState("");
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({ heading: false, codeBlock: false, blockquote: false, horizontalRule: false }),
+      Underline,
+      Link.configure({ openOnClick: false, autolink: false }),
+    ],
+    content: value,
+    immediatelyRender: false,
+    editorProps: {
+      // Limpia al pegar, no solo al guardar (plan §7): evita que el
+      // instructor vea por un instante formato externo que luego
+      // desaparece al salir del campo.
+      transformPastedHTML: (html: string) => sanitizeRichText(html),
+    },
+    onUpdate: ({ editor }) => {
+      setIsEmpty(editor.isEmpty);
+      onChange(sanitizeRichText(editor.getHTML()));
+    },
+  }, []);
+
+  // editor.isActive() no es reactivo por sí solo (mover el cursor sin
+  // escribir no dispara ningún render) — este contador fuerza un re-render
+  // en cada transacción/cambio de selección, así que los botones reflejan
+  // el formato bajo el cursor en todo momento, no solo tras la última tecla.
+  const [, forceRerender] = useState(0);
+  useEffect(() => {
+    if (!editor) return;
+    const onChangeOrSelect = () => forceRerender((n) => n + 1);
+    editor.on("transaction", onChangeOrSelect);
+    editor.on("selectionUpdate", onChangeOrSelect);
+    return () => {
+      editor.off("transaction", onChangeOrSelect);
+      editor.off("selectionUpdate", onChangeOrSelect);
+    };
+  }, [editor]);
+
+  if (!editor) return null;
+
+  const btnCls = (active: boolean) =>
+    `p-1.5 rounded-md ${active ? "bg-gray-700 text-white" : "text-gray-500 hover:bg-gray-100 hover:text-gray-700"}`;
+
+  // onMouseDown con preventDefault en cada botón (no solo onClick): sin esto,
+  // el navegador mueve el foco del contentEditable al botón ANTES de que
+  // dispare el click, colapsando la selección de Tiptap — el comando
+  // (negrita/lista/etc.) termina aplicándose donde quedó el cursor después de
+  // ese colapso (normalmente el inicio del documento), nunca al texto que el
+  // usuario tenía realmente resaltado.
+  const noStealFocus = (e: React.MouseEvent) => e.preventDefault();
+
+  // Reemplaza window.prompt (diálogo nativo del navegador, fuera de estilo
+  // con el resto de la app y sin validar nada) por un popover propio. La
+  // selección de Tiptap vive en su estado interno, no en el foco del DOM —
+  // perder el foco del contentEditable al abrir el popover no la colapsa, así
+  // que "Aplicar" sigue aplicando al texto resaltado, igual que el prompt.
+  function openLinkPopover() {
+    setLinkDraft(editor!.getAttributes("link").href ?? "");
+    setLinkPopoverOpen(true);
+  }
+  function applyLink() {
+    const url = linkDraft.trim();
+    if (url) editor!.chain().focus().setLink({ href: url }).run();
+    else editor!.chain().focus().unsetLink().run();
+    setLinkPopoverOpen(false);
+  }
+  function removeLink() {
+    editor!.chain().focus().unsetLink().run();
+    setLinkPopoverOpen(false);
+  }
+
+  return (
+    <div className={className}>
+      <div className="relative flex items-center gap-0.5 mb-1 p-0.5 bg-gray-50 border border-gray-200 rounded-lg w-fit">
+        <button type="button" onMouseDown={noStealFocus} onClick={() => editor.chain().focus().toggleBold().run()} className={btnCls(editor.isActive("bold"))} title="Negrita" aria-label="Negrita" aria-pressed={editor.isActive("bold")}>
+          <Bold className="w-3.5 h-3.5" />
+        </button>
+        <button type="button" onMouseDown={noStealFocus} onClick={() => editor.chain().focus().toggleItalic().run()} className={btnCls(editor.isActive("italic"))} title="Cursiva" aria-label="Cursiva" aria-pressed={editor.isActive("italic")}>
+          <Italic className="w-3.5 h-3.5" />
+        </button>
+        <button type="button" onMouseDown={noStealFocus} onClick={() => editor.chain().focus().toggleUnderline().run()} className={btnCls(editor.isActive("underline"))} title="Subrayado" aria-label="Subrayado" aria-pressed={editor.isActive("underline")}>
+          <UnderlineIcon className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onMouseDown={noStealFocus}
+          onClick={openLinkPopover}
+          className={btnCls(editor.isActive("link"))}
+          title="Enlace"
+          aria-label="Enlace"
+          aria-pressed={editor.isActive("link")}
+        >
+          <Link2 className="w-3.5 h-3.5" />
+        </button>
+        {variante === "prosa" && (
+          <button type="button" onMouseDown={noStealFocus} onClick={() => editor.chain().focus().toggleBulletList().run()} className={btnCls(editor.isActive("bulletList"))} title="Lista con viñetas" aria-label="Lista con viñetas" aria-pressed={editor.isActive("bulletList")}>
+            <ListIcon className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {linkPopoverOpen && (
+          // Sin onMouseDown={noStealFocus} en este contenedor (a diferencia
+          // de los botones): el <input> sí necesita el foco/clic nativo del
+          // navegador para poder escribir y mover el cursor dentro de él.
+          // autoFocus ya lo enfoca al abrir, sin pasar por un clic del
+          // usuario, así que no compite con la selección del editor.
+          <div className="absolute left-0 top-full mt-1 z-20 flex items-center gap-1.5 p-1.5 bg-white border border-gray-200 rounded-lg shadow-md">
+            <input
+              autoFocus
+              value={linkDraft}
+              onChange={(e) => setLinkDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  applyLink();
+                } else if (e.key === "Escape") {
+                  setLinkPopoverOpen(false);
+                }
+              }}
+              // Aplicar/Quitar previenen el robo de foco (noStealFocus), así
+              // que no disparan este blur — solo un clic fuera del popover
+              // (en el editor o en cualquier otro lado) lo hace, que es
+              // exactamente cuándo debe cerrarse.
+              onBlur={() => setLinkPopoverOpen(false)}
+              placeholder="https://…"
+              className="w-56 text-xs border border-gray-200 rounded-md px-2 py-1 outline-none focus:border-[#0056D2]"
+            />
+            <button
+              type="button"
+              onMouseDown={noStealFocus}
+              onClick={applyLink}
+              className="px-2 py-1 text-xs font-medium text-white bg-[#0056D2] rounded-md flex-shrink-0"
+            >
+              Aplicar
+            </button>
+            {editor.isActive("link") && (
+              <button
+                type="button"
+                onMouseDown={noStealFocus}
+                onClick={removeLink}
+                className="px-1.5 py-1 text-xs text-red-600 hover:underline flex-shrink-0"
+              >
+                Quitar
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="relative">
+        {isEmpty && (
+          <span className="absolute inset-0 text-inherit opacity-50 pointer-events-none">
+            {placeholder}
+          </span>
+        )}
+        <EditorContent
+          editor={editor}
+          className="outline-none [&_.ProseMirror]:outline-none [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline [&_a]:text-blue-600"
+        />
+      </div>
+    </div>
+  );
+}
+
 function VariantePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const opciones: { v: string; color: string; label: string }[] = [
-    { v: "info", color: "bg-blue-500", label: "Info" },
-    { v: "warning", color: "bg-amber-500", label: "Advertencia" },
-    { v: "success", color: "bg-green-500", label: "Éxito" },
-    { v: "danger", color: "bg-red-500", label: "Peligro" },
+  const opciones: { v: string; dot: string; activeCls: string; label: string }[] = [
+    { v: "info", dot: "bg-blue-500", activeCls: "bg-blue-50 text-blue-700 ring-1 ring-blue-300", label: "Info" },
+    { v: "warning", dot: "bg-amber-500", activeCls: "bg-amber-50 text-amber-700 ring-1 ring-amber-300", label: "Advertencia" },
+    { v: "success", dot: "bg-green-500", activeCls: "bg-green-50 text-green-700 ring-1 ring-green-300", label: "Éxito" },
+    { v: "danger", dot: "bg-red-500", activeCls: "bg-red-50 text-red-700 ring-1 ring-red-300", label: "Peligro" },
   ];
   return (
-    <div className="mt-2 flex items-center gap-1.5">
+    <div className="mt-2 flex items-center gap-1.5 flex-wrap">
       {opciones.map((o) => (
         <button
           key={o.v}
           type="button"
-          title={o.label}
           onClick={() => onChange(o.v)}
-          className={`w-4 h-4 rounded-full ${o.color} transition-opacity ${
-            value === o.v ? "ring-2 ring-offset-1 ring-gray-400" : "opacity-40 hover:opacity-80"
+          className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
+            value === o.v ? o.activeCls : "text-gray-500 hover:bg-gray-100"
           }`}
-        />
+        >
+          <span className={`w-2.5 h-2.5 rounded-full ${o.dot}`} />
+          {o.label}
+        </button>
       ))}
     </div>
+  );
+}
+
+// Input normal (no EditableTexto): renombrar una columna solo debe aplicarse
+// al terminar de escribir (blur/Enter), nunca tecla a tecla — EditableTexto
+// dispara onChange en cada tecleo, y como el nombre de columna ES la key de
+// React de esta celda (headers viene de Object.keys), cambiarla en cada
+// tecleo remontaría el campo y perdería el foco a la primera letra escrita.
+function EditableHeaderCell({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <input
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => onCommit(draft.trim())}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+      className="w-full bg-transparent outline-none font-semibold text-gray-600"
+    />
   );
 }
 
@@ -116,15 +332,30 @@ function normalizeTipo(s: string | null | undefined): string {
   return (s ?? "").toLowerCase().trim();
 }
 
-function VideoEdicion({
+// Selector de medio (imagen/video) con dos pestañas explícitas — Enlace /
+// Subir archivo — en vez de un input de URL y un input de archivo apilados
+// sin relación visible entre ellos. Solo se ve un método a la vez, así que
+// nunca queda ambiguo cuál de los dos se va a guardar; cambiar de pestaña o
+// elegir un archivo limpia el borrador del otro método.
+export function MediaEdicion({
   url,
-  onVideoChange,
+  accept,
+  itemLabel,
+  urlPlaceholder,
+  urlHint,
+  onChange,
 }: {
   url: string | null;
-  onVideoChange: (v: { url?: string; archivo?: File }) => void;
+  accept: string;
+  itemLabel: string;
+  urlPlaceholder: string;
+  urlHint?: string;
+  onChange: (v: { url?: string; archivo?: File }) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"url" | "archivo">("url");
   const [urlDraft, setUrlDraft] = useState(url ?? "");
+  const [fileName, setFileName] = useState<string | null>(null);
 
   if (!open) {
     return (
@@ -133,40 +364,73 @@ function VideoEdicion({
         onClick={() => setOpen(true)}
         className="w-full rounded-xl border border-dashed border-gray-300 text-sm text-gray-500 hover:text-gray-700 hover:border-gray-400 py-3 text-center"
       >
-        {url ? "Cambiar video" : "Agregar video"}
+        {url ? `Cambiar ${itemLabel}` : `Agregar ${itemLabel}`}
       </button>
     );
   }
 
+  const tabCls = (t: "url" | "archivo") =>
+    `px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+      tab === t ? "bg-white text-gray-800 shadow-sm" : "text-gray-500 hover:text-gray-700"
+    }`;
+
   return (
     <div className="rounded-xl border border-gray-200 p-3 space-y-2 bg-gray-50/60">
-      <input
-        value={urlDraft}
-        onChange={(e) => setUrlDraft(e.target.value)}
-        onBlur={() => urlDraft !== url && onVideoChange({ url: urlDraft })}
-        placeholder="https://www.youtube.com/watch?v=…"
-        className="w-full text-sm border border-gray-200 rounded-lg px-2.5 py-1.5"
-      />
-      <input
-        type="file"
-        accept="video/*"
-        onChange={(e) => {
-          const file = e.target.files?.[0] ?? null;
-          if (file) onVideoChange({ archivo: file });
-        }}
-        className="w-full text-xs text-gray-600 file:mr-3 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-[#F0F6FF] file:text-[#0056D2]"
-      />
+      <div className="flex gap-0.5 p-0.5 bg-gray-100 rounded-lg w-fit">
+        <button type="button" onClick={() => setTab("url")} className={tabCls("url")}>
+          Enlace
+        </button>
+        <button type="button" onClick={() => setTab("archivo")} className={tabCls("archivo")}>
+          Subir archivo
+        </button>
+      </div>
+
+      {tab === "url" ? (
+        <div className="space-y-1">
+          <input
+            value={urlDraft}
+            onChange={(e) => setUrlDraft(e.target.value)}
+            onBlur={() => urlDraft !== url && onChange({ url: urlDraft })}
+            placeholder={urlPlaceholder}
+            className="w-full text-sm border border-gray-200 rounded-lg px-2.5 py-1.5"
+          />
+          {urlHint && <p className="text-[11px] text-gray-400">{urlHint}</p>}
+        </div>
+      ) : (
+        <label className="flex items-center gap-2.5 cursor-pointer">
+          <span className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#F0F6FF] text-[#0056D2] flex-shrink-0">
+            Elegir archivo
+          </span>
+          <span className="text-xs text-gray-500 truncate">
+            {fileName ?? "Ningún archivo elegido"}
+          </span>
+          <input
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0] ?? null;
+              if (!file) return;
+              onChange({ archivo: file });
+              setFileName(file.name);
+              setUrlDraft("");
+            }}
+          />
+        </label>
+      )}
+
       <div className="flex justify-end gap-2">
         {url && (
           <button
             type="button"
             onClick={() => {
-              onVideoChange({ url: "" });
+              onChange({ url: "" });
               setUrlDraft("");
+              setFileName(null);
             }}
             className="text-xs text-red-600 hover:underline"
           >
-            Quitar video
+            Quitar {itemLabel}
           </button>
         )}
         <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:underline">
@@ -174,6 +438,25 @@ function VideoEdicion({
         </button>
       </div>
     </div>
+  );
+}
+
+function VideoEdicion({
+  url,
+  onVideoChange,
+}: {
+  url: string | null;
+  onVideoChange: (v: { url?: string; archivo?: File }) => void;
+}) {
+  return (
+    <MediaEdicion
+      url={url}
+      accept="video/*"
+      itemLabel="video"
+      urlPlaceholder="https://www.youtube.com/watch?v=…"
+      urlHint="YouTube, Vimeo o el link directo a un archivo de video."
+      onChange={onVideoChange}
+    />
   );
 }
 
@@ -206,13 +489,29 @@ function EmbedEdicion({
       <input
         value={urlDraft}
         onChange={(e) => setUrlDraft(e.target.value)}
+        onPaste={(e) => {
+          // Canva (y otros sitios) a veces dan el snippet de embed completo
+          // (<div>…<iframe src="…">…</iframe></div>), no solo el link — un
+          // admin que pega eso aquí probablemente quiere justo la URL, nunca
+          // el HTML crudo (este campo nunca ejecuta HTML, solo guarda un
+          // string para el src de nuestro propio iframe). Si el portapapeles
+          // trae un <iframe src="…">, extraemos esa URL; si no, el pegado
+          // normal sigue su curso (pegar un link ya lo deja igual que antes).
+          const text = e.clipboardData.getData("text");
+          const match = text.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i);
+          if (match) {
+            e.preventDefault();
+            setUrlDraft(match[1]);
+          }
+        }}
         onBlur={() => urlDraft !== url && onEmbedUrlChange(urlDraft)}
         placeholder="https://www.canva.com/design/…/view?embed"
         className="w-full text-sm border border-gray-200 rounded-lg px-2.5 py-1.5"
       />
       <p className="text-[11px] text-gray-400">
         Usa el link de &quot;Insertar en un sitio web&quot; de Canva (termina en{" "}
-        <code>?embed</code>), no el de &quot;Compartir&quot;.
+        <code>?embed</code>), no el de &quot;Compartir&quot;. También puedes pegar el
+        código de embed completo — se detecta el link solo.
       </p>
       <div className="flex justify-end gap-2">
         {url && (
@@ -318,56 +617,36 @@ function ImagenEdicion({
   url: string | null;
   onImagenChange: (v: { url?: string; archivo?: File }) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [urlDraft, setUrlDraft] = useState(url ?? "");
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="w-full rounded-xl border border-dashed border-gray-300 text-sm text-gray-500 hover:text-gray-700 hover:border-gray-400 py-3 text-center"
-      >
-        {url ? "Cambiar imagen" : "Agregar imagen"}
-      </button>
-    );
-  }
-
   return (
-    <div className="rounded-xl border border-gray-200 p-3 space-y-2 bg-gray-50/60">
-      <input
-        value={urlDraft}
-        onChange={(e) => setUrlDraft(e.target.value)}
-        onBlur={() => urlDraft !== url && onImagenChange({ url: urlDraft })}
-        placeholder="https://…"
-        className="w-full text-sm border border-gray-200 rounded-lg px-2.5 py-1.5"
+    <MediaEdicion
+      url={url}
+      accept="image/*"
+      itemLabel="imagen"
+      urlPlaceholder="https://…"
+      onChange={onImagenChange}
+    />
+  );
+}
+
+// La imagen real nunca se recorta (object-contain): detrás, la misma imagen
+// ampliada y con blur rellena el espacio sobrante en vez de dejarlo en blanco
+// o estirar/recortar la imagen principal para llenar el ancho.
+function ImagenConFondoDifuminado({ url, alt }: { url: string; alt: string }) {
+  return (
+    <div className="relative w-full h-80 overflow-hidden rounded-xl bg-gray-100">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={url}
+        alt=""
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60"
       />
-      <input
-        type="file"
-        accept="image/*"
-        onChange={(e) => {
-          const file = e.target.files?.[0] ?? null;
-          if (file) onImagenChange({ archivo: file });
-        }}
-        className="w-full text-xs text-gray-600 file:mr-3 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-[#F0F6FF] file:text-[#0056D2]"
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={url}
+        alt={alt}
+        className="relative w-full h-full object-contain"
       />
-      <div className="flex justify-end gap-2">
-        {url && (
-          <button
-            type="button"
-            onClick={() => {
-              onImagenChange({ url: "" });
-              setUrlDraft("");
-            }}
-            className="text-xs text-red-600 hover:underline"
-          >
-            Quitar imagen
-          </button>
-        )}
-        <button type="button" onClick={() => setOpen(false)} className="text-xs text-gray-500 hover:underline">
-          Cerrar
-        </button>
-      </div>
     </div>
   );
 }
@@ -390,23 +669,60 @@ function ImagenBloque({
   const [open, setOpen] = useState(false);
   const hasItems = !!items?.length;
 
+  // Compartido entre edición y solo lectura: el lienzo deshabilita los clics
+  // sobre la vista colapsada (pointer-events-none en LienzoBloqueCard, para
+  // que el clic seleccione el bloque en vez de disparar algo adentro), así
+  // que "Interactivo" era una opción invisible — el admin no tenía forma de
+  // confirmar el efecto sin salir al curso como alumno. Este botón explícito
+  // (solo visible mientras se edita, nunca en la vista colapsada) deja probar
+  // el mismo lightbox que ve el alumno sin depender del clic sobre la imagen.
+  const lightbox = url && dinamico && open && (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      onClick={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="absolute top-4 right-4 text-white/80 hover:text-white"
+        title="Cerrar"
+        aria-label="Cerrar"
+      >
+        <X className="w-6 h-6" />
+      </button>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={url}
+        alt={stripRichTextTags(texto)}
+        className="max-w-full max-h-full rounded-lg object-contain"
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>
+  );
+
   if (modoEdicion) {
     return (
       <div className="my-5 not-prose space-y-2">
-        {url ? (
-          <div className="relative group">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt={texto ?? ""} className="w-full object-cover rounded-xl" />
-            <div className="absolute inset-x-2 bottom-2 opacity-0 group-hover:opacity-100 transition-opacity">
-              <ImagenEdicion url={url} onImagenChange={(v) => modoEdicion.onImagenChange?.(v)} />
-            </div>
-          </div>
-        ) : (
-          <ImagenEdicion url={url} onImagenChange={(v) => modoEdicion.onImagenChange?.(v)} />
+        {url && <ImagenConFondoDifuminado url={url} alt={stripRichTextTags(texto)} />}
+        {/* Siempre visible, nunca solo al pasar el mouse (group-hover): en
+            pantallas táctiles no hay hover, así que un admin en tablet no
+            tenía ninguna forma de descubrir que podía cambiar la imagen ya
+            puesta. */}
+        <ImagenEdicion url={url} onImagenChange={(v) => modoEdicion.onImagenChange?.(v)} />
+        {dinamico && url && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0056D2] hover:underline"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+            Vista previa: así se ve el clic para ampliar
+          </button>
         )}
-        <EditableTexto
+        <RichTextEditable
           value={texto ?? ""}
           onChange={(v) => modoEdicion.onTextoChange?.(v)}
+          variante="prosa"
           placeholder="Escribe un texto para acompañar la imagen…"
           className="text-sm text-gray-700 leading-relaxed"
         />
@@ -420,6 +736,7 @@ function ImagenBloque({
             ))}
           </ul>
         )}
+        {lightbox}
       </div>
     );
   }
@@ -438,14 +755,14 @@ function ImagenBloque({
           onClick={() => dinamico && setOpen(true)}
           className={`block w-full rounded-xl overflow-hidden ${dinamico ? "cursor-zoom-in" : "cursor-default"}`}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt={texto ?? ""} className="w-full object-cover" />
+          <ImagenConFondoDifuminado url={url} alt={stripRichTextTags(texto)} />
         </button>
       )}
       {texto && (
-        <p className={`text-sm text-gray-700 leading-relaxed whitespace-pre-wrap ${url ? "mt-2" : ""}`}>
-          {texto}
-        </p>
+        <div
+          className={`text-sm text-gray-700 leading-relaxed [&_p]:my-0 ${url ? "mt-2" : ""}`}
+          dangerouslySetInnerHTML={{ __html: sanitizeRichText(texto) }}
+        />
       )}
       {hasItems && (
         <ul className={`space-y-1.5 text-gray-700 ${url || texto ? "mt-3" : ""}`}>
@@ -458,27 +775,7 @@ function ImagenBloque({
         </ul>
       )}
 
-      {url && dinamico && open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setOpen(false)}
-        >
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="absolute top-4 right-4 text-white/80 hover:text-white"
-          >
-            <X className="w-6 h-6" />
-          </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={url}
-            alt={texto ?? ""}
-            className="max-w-full max-h-full rounded-lg object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
+      {lightbox}
     </div>
   );
 }
@@ -526,6 +823,8 @@ function SlideCarousel({
               type="button"
               onClick={() => go(-1)}
               className="absolute left-2 top-1/2 -translate-y-1/2 z-10 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60"
+              title="Anterior"
+              aria-label="Diapositiva anterior"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -533,6 +832,8 @@ function SlideCarousel({
               type="button"
               onClick={() => go(1)}
               className="absolute right-2 top-1/2 -translate-y-1/2 z-10 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60"
+              title="Siguiente"
+              aria-label="Siguiente diapositiva"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -556,6 +857,8 @@ function SlideCarousel({
                 type="button"
                 onClick={() => setIndex(i)}
                 className={`w-1.5 h-1.5 rounded-full transition-colors ${i === index ? "bg-gray-800" : "bg-gray-300"}`}
+                title={`Ir a la diapositiva ${i + 1}`}
+                aria-label={`Ir a la diapositiva ${i + 1}`}
               />
             ))}
           </div>
@@ -625,13 +928,27 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
       return (
         <div className="my-5 space-y-2 not-prose">
           {bloque.embed_url && (
-            <div className="relative w-full pb-[56.25%] h-0 rounded-xl overflow-hidden bg-gray-100">
-              <iframe
-                className="absolute inset-0 w-full h-full"
-                src={bloque.embed_url}
-                loading="lazy"
-                allowFullScreen
-              />
+            <div className="space-y-1">
+              <div className="relative w-full pb-[56.25%] h-0 rounded-xl overflow-hidden bg-gray-100">
+                <iframe
+                  className="absolute inset-0 w-full h-full"
+                  src={bloque.embed_url}
+                  loading="lazy"
+                  allowFullScreen
+                />
+              </div>
+              {/* Un sitio que bloquea insertarse aquí deja el iframe en
+                  blanco sin ningún error detectable desde JS (X-Frame-Options
+                  no dispara onError) — este enlace es la única forma honesta
+                  de que el admin verifique si el embed realmente carga. */}
+              <a
+                href={bloque.embed_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block text-xs text-[#0056D2] hover:underline"
+              >
+                ¿No ves nada arriba? Abrir en una pestaña nueva para comprobar el enlace
+              </a>
             </div>
           )}
           <EmbedEdicion
@@ -676,8 +993,8 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
               <button
                 type="button"
                 onClick={() => onItemsChange(items.filter((_, j) => j !== i))}
-                className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-500 flex-shrink-0"
-                title="Quitar elemento"
+                className="opacity-40 group-hover:opacity-100 text-gray-300 hover:text-red-500 flex-shrink-0"
+                title="Quitar elemento" aria-label="Quitar elemento"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -720,9 +1037,10 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
     if (modoEdicion) {
       return (
         <div className={`my-4 border rounded-xl p-4 text-sm ${styles[variante ?? "info"] ?? styles.info}`}>
-          <EditableTexto
-            value={bloque.texto}
+          <RichTextEditable
+            value={bloque.texto ?? ""}
             onChange={(v) => modoEdicion.onTextoChange?.(v)}
+            variante="prosa"
             placeholder="Escribe el texto del aviso…"
             className=""
           />
@@ -737,9 +1055,10 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
       return <EstadoVacio mensaje="Este bloque no tiene texto todavía." />;
     }
     return (
-      <div className={`my-4 border rounded-xl p-4 text-sm ${styles[variante ?? "info"] ?? styles.info}`}>
-        {bloque.texto}
-      </div>
+      <div
+        className={`my-4 border rounded-xl p-4 text-sm [&_p]:my-0 ${styles[variante ?? "info"] ?? styles.info}`}
+        dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+      />
     );
   }
 
@@ -764,7 +1083,10 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
     return (
       <div className="my-5">
         {bloque.texto && (
-          <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{bloque.texto}</p>
+          <div
+            className="text-sm text-gray-700 leading-relaxed [&_p]:my-0"
+            dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+          />
         )}
         {!!slides.length && (
           <div className={bloque.texto ? "mt-2" : ""}>
@@ -786,7 +1108,10 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
     return (
       <div className="my-5">
         {bloque.texto && (
-          <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{bloque.texto}</p>
+          <div
+            className="text-sm text-gray-700 leading-relaxed [&_p]:my-0"
+            dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+          />
         )}
         {!!tarjetas.length && (
           <div className={bloque.texto ? "mt-2" : ""}>
@@ -802,17 +1127,65 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
     if (modoEdicion) {
       const onFilasChange = modoEdicion.onFilasChange ?? (() => {});
       const headers = filas.length ? Object.keys(filas[0]) : ["columna1", "columna2"];
+
+      function addColumn() {
+        let n = headers.length + 1;
+        while (headers.includes(`columna${n}`)) n++;
+        const key = `columna${n}`;
+        onFilasChange(filas.length ? filas.map((f) => ({ ...f, [key]: "" })) : [{ [key]: "" }]);
+      }
+      function removeColumn(h: string) {
+        onFilasChange(
+          filas.map((f) => {
+            const rest = { ...f };
+            delete rest[h];
+            return rest;
+          }),
+        );
+      }
+      function renameColumn(h: string, nuevo: string) {
+        if (!nuevo || nuevo === h || headers.includes(nuevo)) return;
+        onFilasChange(
+          filas.map((f) => {
+            const rest: Record<string, string> = {};
+            for (const k of Object.keys(f)) rest[k === h ? nuevo : k] = f[k];
+            return rest;
+          }),
+        );
+      }
+
       return (
         <div className="my-5 overflow-x-auto rounded-xl border border-gray-200">
           <table className="w-full text-sm text-left border-collapse">
             <thead className="bg-gray-50">
               <tr>
                 {headers.map((h) => (
-                  <th key={h} className="px-4 py-2.5 font-semibold text-gray-600 border-b border-gray-200">
-                    {h}
+                  <th key={h} className="px-4 py-2.5 font-semibold text-gray-600 border-b border-gray-200 group">
+                    <div className="flex items-center gap-1.5">
+                      <EditableHeaderCell value={h} onCommit={(v) => renameColumn(h, v)} />
+                      {headers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeColumn(h)}
+                          className="opacity-40 group-hover:opacity-100 text-gray-300 hover:text-red-500 flex-shrink-0"
+                          title="Quitar columna" aria-label="Quitar columna"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </th>
                 ))}
-                <th className="w-8 border-b border-gray-200" />
+                <th className="w-8 border-b border-gray-200">
+                  <button
+                    type="button"
+                    onClick={addColumn}
+                    className="text-gray-400 hover:text-[#0056D2]"
+                    title="Agregar columna" aria-label="Agregar columna"
+                  >
+                    +
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -834,8 +1207,8 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
                     <button
                       type="button"
                       onClick={() => onFilasChange(filas.filter((_, j) => j !== i))}
-                      className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-500"
-                      title="Quitar fila"
+                      className="opacity-40 group-hover:opacity-100 text-gray-300 hover:text-red-500"
+                      title="Quitar fila" aria-label="Quitar fila"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -846,7 +1219,9 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
           </table>
           <button
             type="button"
-            onClick={() => onFilasChange([...filas, { columna1: "", columna2: "" }])}
+            onClick={() =>
+              onFilasChange([...filas, Object.fromEntries(headers.map((h) => [h, ""]))])
+            }
             className="m-2 text-xs text-[#0056D2] hover:underline"
           >
             + Agregar fila
@@ -893,37 +1268,76 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
   }
 
   // Texto con variantes (h1/h2/cita/alerta-info y el párrafo por defecto)
-  if (vacioPlaceholder && !bloque.texto) {
-    return <EstadoVacio mensaje="Este bloque no tiene contenido todavía." />;
-  }
-  if (variante === "h1" || variante === "titulo") {
+  const variantWrapperCls: Record<string, string> =
+    variante === "h1" || variante === "titulo"
+      ? { div: "text-xl font-semibold text-gray-900 my-5" }
+      : variante === "h2" || variante === "subtitulo"
+        ? { div: "text-lg font-semibold text-gray-800 my-4" }
+        : variante === "cita" || variante === "quote"
+          ? { div: "border-l-4 border-blue-400 pl-4 my-4 text-gray-600 italic text-sm" }
+          : variante === "alerta" || variante === "info"
+            ? { div: "my-4 bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800" }
+            : { div: "my-3 text-gray-700 text-sm leading-relaxed" };
+
+  if (modoEdicion) {
     return (
-      <h2 className="text-xl font-semibold text-gray-900 my-5">{bloque.texto}</h2>
-    );
-  }
-  if (variante === "h2" || variante === "subtitulo") {
-    return (
-      <h3 className="text-lg font-semibold text-gray-800 my-4">{bloque.texto}</h3>
-    );
-  }
-  if (variante === "cita" || variante === "quote") {
-    return (
-      <blockquote className="border-l-4 border-blue-400 pl-4 my-4 text-gray-600 italic text-sm">
-        {bloque.texto}
-      </blockquote>
-    );
-  }
-  if (variante === "alerta" || variante === "info") {
-    return (
-      <div className="my-4 bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800">
-        {bloque.texto}
+      <div className={variantWrapperCls.div}>
+        <RichTextEditable
+          value={bloque.texto ?? ""}
+          onChange={(v) => modoEdicion.onTextoChange?.(v)}
+          variante="prosa"
+          placeholder="Escribe el contenido…"
+          className=""
+        />
       </div>
     );
   }
 
+  if (vacioPlaceholder && !bloque.texto) {
+    return <EstadoVacio mensaje="Este bloque no tiene contenido todavía." />;
+  }
+  // div, no h2/h3/p: el HTML saneado puede traer <p> anidado (un párrafo por
+  // Enter) — un <p>/<h2>/<h3> no puede contener otro <p> válidamente (el
+  // navegador cierra el tag exterior antes de tiempo y rompe el layout). El
+  // peso visual del título/subtítulo se conserva por clase, no por la
+  // etiqueta semántica.
+  if (variante === "h1" || variante === "titulo") {
+    return (
+      <div
+        className="text-xl font-semibold text-gray-900 my-5 [&_p]:my-0"
+        dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+      />
+    );
+  }
+  if (variante === "h2" || variante === "subtitulo") {
+    return (
+      <div
+        className="text-lg font-semibold text-gray-800 my-4 [&_p]:my-0"
+        dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+      />
+    );
+  }
+  if (variante === "cita" || variante === "quote") {
+    return (
+      <blockquote
+        className="border-l-4 border-blue-400 pl-4 my-4 text-gray-600 italic text-sm [&_p]:my-0"
+        dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+      />
+    );
+  }
+  if (variante === "alerta" || variante === "info") {
+    return (
+      <div
+        className="my-4 bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800 [&_p]:my-0"
+        dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+      />
+    );
+  }
+
   return (
-    <p className="my-3 text-gray-700 text-sm leading-relaxed whitespace-pre-wrap">
-      {bloque.texto}
-    </p>
+    <div
+      className="my-3 text-gray-700 text-sm leading-relaxed [&_p]:my-0"
+      dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+    />
   );
 }

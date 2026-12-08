@@ -152,3 +152,6 @@ REVIEW.md
 .claude/commands/save-session.md
 !.claude/rsc-bootstrap.mjs
 !.claude/settings.json
+!.claude/
+.claude/*
+.claude/commands/rsc-ship.md

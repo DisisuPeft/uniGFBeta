@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import Swal from "sweetalert2";
 import {
@@ -36,10 +36,11 @@ import { TipoBloque } from "@/redux/features/types/catalagos/cat";
 import { BloqueContenido } from "@/redux/features/types/capacitacion/plataforma-types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Cats, IconBtn, AddBtn } from "../shared-ui";
-import { bloqueIcon, isItemsTipo, normalizeTipo, esEdicionEnLienzo } from "./bloque-utils";
+import { bloqueIcon, isItemsTipo, normalizeTipo, esEdicionEnLienzo, tipoImplementado } from "./bloque-utils";
 import { BloqueFormFields } from "./bloque-form-fields";
 import { LiveItemsEditor } from "./bloque-item-editors";
-import { LienzoBloqueCard } from "./lienzo-bloque-card";
+import { LienzoBloqueCard, DraftBloqueCard } from "./lienzo-bloque-card";
+import BloqueRenderer from "@/app/components/plataforma/bloque-renderer";
 
 export function fileFieldFor(tipoCodigo: string): "video_archivo" | "imagen_archivo" {
   return ["texto-imagen", "texto-elemento-dinamico"].includes(normalizeTipo(tipoCodigo))
@@ -118,7 +119,7 @@ function LibraryPanel({
       <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider px-1 pb-1">
         Agregar bloque
       </p>
-      {cats.tiposBloque.map((t) => {
+      {cats.tiposBloque.filter((t) => tipoImplementado(t.codigo)).map((t) => {
         const BIcon = bloqueIcon(t.codigo);
         return (
           <button
@@ -144,11 +145,17 @@ function PropertiesPanel({
   onSaved,
   onDeleted,
   onClose,
+  registerCloseGuard,
 }: {
   bloque: ContenidoBloque;
   onSaved: () => void;
   onDeleted: () => void;
   onClose: () => void;
+  // El Sheet también se puede cerrar con clic afuera o Escape, sin pasar por
+  // los botones "Cerrar"/X de este panel — este registro deja que el
+  // orquestador corra el mismo guardado antes de permitir que el Sheet se
+  // cierre por esa vía (ver Sheet.onOpenChange más abajo).
+  registerCloseGuard: (fn: (() => Promise<boolean>) | null) => void;
 }) {
   const [updateBloque, { isLoading: saving }] = useUpdateBloqueMutation();
   const [deleteBloque] = useDeleteBloqueMutation();
@@ -161,9 +168,29 @@ function PropertiesPanel({
     imagen_url: bloque.imagen_url ?? "",
   });
   const [file, setFile] = useState<File | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
+  // Refleja en vivo lo que LiveItemsEditor tiene en edición (título/texto/
+  // imagen/sub-ítems de cada panel/tarjeta/diapositiva), SIN esperar a que
+  // cada fila se guarde — antes de esto, el Sheet no tenía ninguna vista
+  // previa real: solo el formulario, nunca el carrusel/las tarjetas. null =
+  // "usa lo ya guardado" (bloque.bloque_items), igual que buildPreviewBloque
+  // espera.
+  const [liveItems, setLiveItems] = useState<ContenidoBloqueItem[] | null>(null);
   const tipoCodigo = normalizeTipo(bloque.tipo_codigo) || "texto";
+  // El botón "Cerrar" guarda todo antes de salir (ver handleCloseAttempt) —
+  // los ítems (paneles/tarjetas/presentación) tienen su propio sistema de
+  // guardado por fila (LiveItemsEditor), independiente del "Guardar" de este
+  // panel; sin esto, cerrar el Sheet con una fila a medio editar perdía ese
+  // cambio en silencio.
+  const saveAllItemsRef = useRef<(() => Promise<boolean>) | null>(null);
 
-  async function handleSave() {
+  function wrappedSetForm(updater: React.SetStateAction<Partial<BloqueForm>>) {
+    setFormDirty(true);
+    setForm(updater);
+  }
+
+  async function handleSave(): Promise<boolean> {
+    if (!formDirty) return true;
     try {
       let body: Partial<BloqueForm> | FormData = form;
       if (file) {
@@ -175,11 +202,34 @@ function PropertiesPanel({
       }
       await updateBloque({ id: bloque.id, body }).unwrap();
       setFile(null);
+      setFormDirty(false);
       onSaved();
+      return true;
     } catch {
       Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
+      return false;
     }
   }
+
+  // Siempre intenta guardar TODO (texto/variante del bloque + cualquier
+  // ítem con cambios pendientes) antes de cerrar. Si algo falla, el error ya
+  // se mostró arriba y el Sheet se queda abierto — nunca se pierde el
+  // cambio en silencio.
+  async function trySaveAll(): Promise<boolean> {
+    if (!(await handleSave())) return false;
+    if (saveAllItemsRef.current && !(await saveAllItemsRef.current())) return false;
+    return true;
+  }
+
+  async function handleCloseAttempt() {
+    if (await trySaveAll()) onClose();
+  }
+
+  useEffect(() => {
+    registerCloseGuard(trySaveAll);
+    return () => registerCloseGuard(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formDirty, form, file]);
 
   async function handleDelete() {
     const r = await Swal.fire({
@@ -202,16 +252,37 @@ function PropertiesPanel({
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-gray-100">
         <p className="text-xs font-semibold text-gray-700">Propiedades del bloque</p>
-        <button onClick={onClose} className="p-1 text-gray-400 hover:text-gray-600 lg:hidden">
+        <button onClick={handleCloseAttempt} className="p-1 text-gray-400 hover:text-gray-600 lg:hidden">
           <X className="w-4 h-4" />
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        {isItemsTipo(tipoCodigo) && (
+          <div>
+            <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
+              Vista previa
+            </p>
+            {/* Sin pointer-events-none a propósito: a diferencia de la
+                tarjeta colapsada del lienzo, aquí SÍ se puede navegar el
+                carrusel (flechas/puntos) para probarlo — antes de esto, el
+                Sheet no mostraba ningún resultado visual mientras se edita,
+                solo el formulario. */}
+            <div className="border border-gray-200 rounded-xl p-3 bg-gray-50/40">
+              <BloqueRenderer
+                bloque={buildPreviewBloque(bloque, form, liveItems)}
+                vacioPlaceholder
+              />
+            </div>
+          </div>
+        )}
         <BloqueFormFields
           tipoCodigo={tipoCodigo}
           form={form}
-          setForm={setForm}
-          onFileChange={setFile}
+          setForm={wrappedSetForm}
+          onFileChange={(f) => {
+            setFile(f);
+            if (f) setFormDirty(true);
+          }}
         />
         {isItemsTipo(tipoCodigo) && (
           <div className="pt-2 border-t border-gray-100">
@@ -219,6 +290,10 @@ function PropertiesPanel({
               tipoCodigo={tipoCodigo}
               bloqueId={bloque.id}
               items={bloque.bloque_items ?? []}
+              onLiveChange={setLiveItems}
+              onRegisterSaveAll={(fn) => {
+                saveAllItemsRef.current = fn;
+              }}
             />
           </div>
         )}
@@ -233,8 +308,9 @@ function PropertiesPanel({
             {saving ? "Guardando…" : "Guardar"}
           </button>
           <button
-            onClick={onClose}
+            onClick={handleCloseAttempt}
             className="px-3 py-1.5 text-xs text-gray-600 bg-gray-100 rounded-lg"
+            title="Guarda cualquier cambio pendiente (del bloque y de sus ítems) y cierra"
           >
             Cerrar
           </button>
@@ -255,12 +331,69 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
   const [createBloqueItem] = useCreateBloqueItemMutation();
   const [reordenarBloques] = useReordenarBloquesMutation();
 
+  // Sentinela de selección para el borrador local (ver DraftBloqueCard) — no
+  // puede coincidir con un id real del backend (siempre positivo).
+  const DRAFT_ID = -1;
+
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [draftTipo, setDraftTipo] = useState<TipoBloque | null>(null);
   const [librarySheetOpen, setLibrarySheetOpen] = useState(false);
   const [propertiesSheetOpen, setPropertiesSheetOpen] = useState(false);
+  // Guard que PropertiesPanel registra mientras está abierto — ver
+  // registerCloseGuard ahí. Se usa cuando el Sheet se cierra por su cuenta
+  // (clic afuera / Escape), no solo por los botones del propio panel.
+  const propertiesCloseGuardRef = useRef<(() => Promise<boolean>) | null>(null);
 
   const bloques = [...(data ?? [])].sort((a, b) => a.orden - b.orden);
   const selected = bloques.find((b) => b.id === selectedId) ?? null;
+
+  // El bloque seleccionado (si es de edición en lienzo) registra aquí su
+  // propio handleSave mientras está abierto. Cambiar de selección sin pasar
+  // por el botón "Guardar y cerrar" de esa tarjeta (p.ej. clicar otro bloque,
+  // o agregar uno nuevo) pasa primero por este guardado — así nunca se pierde
+  // una edición sin guardar de forma silenciosa al cambiar de bloque.
+  const saveCurrentRef = useRef<(() => Promise<boolean>) | null>(null);
+
+  async function trySelect(id: number | null): Promise<boolean> {
+    if (selectedId !== null && selectedId !== id && saveCurrentRef.current) {
+      const ok = await saveCurrentRef.current();
+      if (!ok) return false;
+    }
+    setSelectedId(id);
+    return true;
+  }
+
+  // A diferencia de trySelect, siempre resuelve lo que esté abierto antes de
+  // continuar — incluso si ya es el propio borrador (selectedId === DRAFT_ID
+  // en ambos casos): cambiar de tipo de borrador sin guardar/descartar el
+  // anterior perdería su contenido silenciosamente, el mismo bug que el
+  // guardia de #1 ya evita para bloques reales.
+  async function startDraft(t: TipoBloque): Promise<boolean> {
+    if (saveCurrentRef.current) {
+      const ok = await saveCurrentRef.current();
+      if (!ok) return false;
+    }
+    saveCurrentRef.current = null;
+    setSelectedId(DRAFT_ID);
+    setDraftTipo(t);
+    return true;
+  }
+
+  // Un bloque recién creado se agrega al final del lienzo — si ya hay varios
+  // bloques, queda fuera de la vista y nada indica que el clic en la
+  // biblioteca sí funcionó. createBloque invalida la lista y el refetch que
+  // la trae de vuelta resuelve en un render posterior (no inmediato), así que
+  // se reintenta un poco hasta que el bloque aparezca realmente en el DOM —
+  // es una acción puntual disparada por el clic del usuario, no un efecto
+  // de sincronización, por eso no usa useEffect.
+  function scrollToElementWhenReady(elementId: string, attemptsLeft = 20) {
+    const el = document.getElementById(elementId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (attemptsLeft > 0) {
+      setTimeout(() => scrollToElementWhenReady(elementId, attemptsLeft - 1), 100);
+    }
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -284,12 +417,23 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
     }
   }
 
-  // Clic en la biblioteca: crea un bloque "en blanco" de ese tipo al final del
-  // canvas y lo selecciona de inmediato. Para los tipos cubiertos por
-  // lienzo-wysiwyg, eso basta — aparece ya expandido y editable en el propio
-  // lienzo. Para los tipos fuera de alcance (tarjetas/paneles/presentaciones),
-  // sigue abriendo el Sheet de propiedades, igual que antes de esta spec.
+  // Clic en la biblioteca. Para los tipos cubiertos por lienzo-wysiwyg, ya no
+  // se crea el bloque de inmediato: se abre como borrador puramente local
+  // (DraftBloqueCard) y el POST real ocurre en el primer guardado — un clic
+  // que el usuario no llega a usar no deja basura en el backend. Los tipos
+  // fuera de ese alcance (tarjetas/paneles/presentaciones) ya dependen de
+  // tener un bloque.id real desde el principio para poder crear sus propios
+  // ítems, así que siguen creando de inmediato y abriendo el Sheet de
+  // propiedades, igual que antes de esta spec.
   async function handleAddFromLibrary(t: TipoBloque) {
+    if (esEdicionEnLienzo(t.codigo)) {
+      const started = await startDraft(t);
+      if (started) {
+        setLibrarySheetOpen(false);
+        scrollToElementWhenReady("bloque-draft");
+      }
+      return;
+    }
     try {
       const created = await createBloque({
         tema: temaId,
@@ -297,9 +441,10 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
         orden: bloques.length + 1,
         texto: "",
       }).unwrap();
-      setSelectedId(created.id);
+      const switched = await trySelect(created.id);
       setLibrarySheetOpen(false);
-      if (!esEdicionEnLienzo(t.codigo)) {
+      if (switched) {
+        scrollToElementWhenReady(`bloque-${created.id}`);
         setPropertiesSheetOpen(true);
       }
     } catch {
@@ -376,11 +521,12 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
 
         {/* Canvas */}
         <div className="flex-1 min-w-0 w-full space-y-1.5">
-          {bloques.length === 0 ? (
+          {bloques.length === 0 && !draftTipo && (
             <p className="text-xs text-gray-400 py-6 text-center border border-dashed border-gray-200 rounded-lg">
               Agrega el primer bloque desde la biblioteca.
             </p>
-          ) : (
+          )}
+          {bloques.length > 0 && (
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
@@ -393,13 +539,15 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
                     key={b.id}
                     bloque={b}
                     selected={b.id === selectedId}
-                    onSelect={() => {
+                    onSelect={async () => {
                       if (esEdicionEnLienzo(b.tipo_codigo)) {
-                        setSelectedId((id) => (id === b.id ? null : b.id));
-                      } else {
-                        setSelectedId(b.id);
+                        await trySelect(selectedId === b.id ? null : b.id);
+                      } else if (await trySelect(b.id)) {
                         setPropertiesSheetOpen(true);
                       }
+                    }}
+                    registerSave={(fn) => {
+                      saveCurrentRef.current = fn;
                     }}
                     onSaved={() => {}}
                     onDeleted={() => setSelectedId((id) => (id === b.id ? null : id))}
@@ -409,6 +557,37 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
               </SortableContext>
             </DndContext>
           )}
+          {/* Borrador local — no entra al DndContext (sin id real, no se
+              puede reordenar todavía), siempre al final del lienzo. */}
+          {draftTipo && selectedId === DRAFT_ID && (
+            <DraftBloqueCard
+              tipo={draftTipo}
+              temaId={temaId}
+              orden={bloques.length + 1}
+              registerSave={(fn) => {
+                saveCurrentRef.current = fn;
+              }}
+              onCreated={(created) => {
+                // "Guardar y cerrar" debe cerrar también la primera vez: si
+                // en cambio reabriéramos el bloque ya creado, seleccionado,
+                // el usuario vería la tarjeta "sin cerrar" pese al botón —
+                // y de paso, cualquier imagen recién subida por archivo no
+                // se ve hasta que el bloque está colapsado (ver
+                // buildPreviewBloque). Cuando esto se dispara en cambio
+                // porque el usuario seleccionó OTRO bloque (resolveDraft vía
+                // trySelect), ese trySelect sobreescribe selectedId con el
+                // destino real justo después — este `null` es solo el valor
+                // correcto para el cierre explícito.
+                setDraftTipo(null);
+                setSelectedId(null);
+                scrollToElementWhenReady(`bloque-${created.id}`);
+              }}
+              onDiscard={() => {
+                setDraftTipo(null);
+                setSelectedId(null);
+              }}
+            />
+          )}
         </div>
 
         {/* Propiedades — solo para tipos fuera de alcance de lienzo-wysiwyg
@@ -417,8 +596,20 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
         <Sheet
           open={propertiesSheetOpen && !!selected && !esEdicionEnLienzo(selected.tipo_codigo)}
           onOpenChange={(open) => {
-            setPropertiesSheetOpen(open);
-            if (!open) setSelectedId(null);
+            if (open) {
+              setPropertiesSheetOpen(true);
+              return;
+            }
+            // Cierre por clic afuera / Escape: pasa por el mismo guardado
+            // que los botones del panel antes de dejar que el Sheet cierre.
+            (async () => {
+              const ok = propertiesCloseGuardRef.current
+                ? await propertiesCloseGuardRef.current()
+                : true;
+              if (!ok) return;
+              setPropertiesSheetOpen(false);
+              setSelectedId(null);
+            })();
           }}
         >
           <SheetContent side="right" className="p-0 sm:max-w-sm lg:max-w-3xl">
@@ -431,7 +622,13 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
                   setSelectedId(null);
                   setPropertiesSheetOpen(false);
                 }}
-                onClose={() => setPropertiesSheetOpen(false)}
+                onClose={() => {
+                  setPropertiesSheetOpen(false);
+                  setSelectedId(null);
+                }}
+                registerCloseGuard={(fn) => {
+                  propertiesCloseGuardRef.current = fn;
+                }}
               />
             )}
           </SheetContent>

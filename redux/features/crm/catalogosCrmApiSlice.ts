@@ -26,6 +26,8 @@ const catalogosCrmApiSlice = apiSlice.injectEndpoints({
         qs.set("pagination", "false");
         return `/crm/catalogos/pipelines/?${qs.toString()}`;
       },
+      transformResponse: (response: Pipeline[] | PaginatedResponse<Pipeline>) =>
+        Array.isArray(response) ? response : response.results,
     }),
 
     getPipeline: builder.query<Pipeline, number>({
@@ -56,6 +58,8 @@ const catalogosCrmApiSlice = apiSlice.injectEndpoints({
         qs.set("pagination", "false");
         return `/crm/catalogos/tipos-interaccion/?${qs.toString()}`;
       },
+      transformResponse: (response: TipoInteraccion[] | PaginatedResponse<TipoInteraccion>) =>
+        Array.isArray(response) ? response : response.results,
     }),
 
     getEstadosInteraccion: builder.query<
@@ -68,6 +72,8 @@ const catalogosCrmApiSlice = apiSlice.injectEndpoints({
         qs.set("pagination", "false");
         return `/crm/catalogos/estados-interaccion/?${qs.toString()}`;
       },
+      transformResponse: (response: EstadoInteraccion[] | PaginatedResponse<EstadoInteraccion>) =>
+        Array.isArray(response) ? response : response.results,
     }),
 
     getTiposSeguimiento: builder.query<
@@ -80,6 +86,8 @@ const catalogosCrmApiSlice = apiSlice.injectEndpoints({
         qs.set("pagination", "false");
         return `/crm/catalogos/tipos-seguimiento/?${qs.toString()}`;
       },
+      transformResponse: (response: TipoSeguimiento[] | PaginatedResponse<TipoSeguimiento>) =>
+        Array.isArray(response) ? response : response.results,
     }),
 
     getNivelesTemperatura: builder.query<
@@ -92,6 +100,8 @@ const catalogosCrmApiSlice = apiSlice.injectEndpoints({
         qs.set("pagination", "false");
         return `/crm/catalogos/niveles-temperatura/?${qs.toString()}`;
       },
+      transformResponse: (response: NivelTemperatura[] | PaginatedResponse<NivelTemperatura>) =>
+        Array.isArray(response) ? response : response.results,
     }),
 
     // Sin consumidores actuales en el frontend; se deja con paginación por

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Trash2 } from "lucide-react";
 import Swal from "sweetalert2";
 import {
@@ -11,7 +11,8 @@ import {
 } from "@/redux/features/capacitacion/capacitacionApiSlice";
 import { ContenidoBloqueItem, ContenidoBloqueItemForm } from "@/redux/features/types/capacitacion/types";
 import { inputCls, IconBtn, AddBtn } from "../shared-ui";
-import { itemLabelFor } from "./bloque-utils";
+import { itemLabelFor, useFilePreviewUrl } from "./bloque-utils";
+import { MediaEdicion } from "@/app/components/plataforma/bloque-renderer";
 
 // ── Ítems de bloque (paneles / diapositivas / tarjetas) ────────
 // Cada ítem es una entidad real (ContenidoBloqueItem): se crea, guarda,
@@ -25,6 +26,7 @@ function LiveItemRow({
   canMoveUp,
   canMoveDown,
   onLiveChange,
+  onRegisterSave,
 }: {
   item: ContenidoBloqueItem;
   label: string;
@@ -36,13 +38,24 @@ function LiveItemRow({
   // afecta cuándo ni cómo se persiste el ítem (eso lo sigue haciendo
   // handleSave vía updateItem, sin relación con esto).
   onLiveChange?: (patch: Partial<ContenidoBloqueItem>) => void;
+  // El Sheet (PropertiesPanel) guarda aquí el save de esta fila mientras tiene
+  // cambios sin guardar, para poder persistirla al cerrar sin depender de que
+  // el usuario haya pulsado "Guardar cambios" de esta fila en particular —
+  // mismo patrón que registerSave en LienzoBloqueCard.
+  onRegisterSave?: (fn: (() => Promise<boolean>) | null) => void;
 }) {
   const [updateItem, { isLoading: saving }] = useUpdateBloqueItemMutation();
   const [deleteItem] = useDeleteBloqueItemMutation();
   const [titulo, setTitulo] = useState(item.titulo ?? "");
   const [texto, setTexto] = useState(item.texto ?? "");
-  const [imagenUrl, setImagenUrl] = useState(item.imagen_url ?? "");
+  // imagenUrl NO se precarga desde item.imagen_url — mismo motivo que en
+  // LienzoBloqueCard: se usa su "definedness" para saber si el usuario tocó
+  // la imagen, y precargarla rompería esa señal para imágenes subidas como
+  // archivo.
+  const [imagenUrl, setImagenUrl] = useState<string | undefined>(undefined);
   const [imagenFile, setImagenFile] = useState<File | null>(null);
+  const filePreviewUrl = useFilePreviewUrl(imagenFile);
+  const previewSrc = filePreviewUrl ?? imagenUrl ?? item.imagen_url ?? item.imagen_archivo ?? null;
   const [subItems, setSubItems] = useState<string[]>(item.items ?? []);
   const [newSubItem, setNewSubItem] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -56,12 +69,13 @@ function LiveItemRow({
     onLiveChange?.({
       titulo: partial.titulo ?? titulo,
       texto: partial.texto ?? texto,
-      imagen_url: partial.imagenUrl ?? imagenUrl,
+      imagen_url: partial.imagenUrl ?? imagenUrl ?? item.imagen_url ?? "",
       items: partial.subItems ?? subItems,
     });
   }
 
-  async function handleSave() {
+  async function handleSave(): Promise<boolean> {
+    if (!dirty) return true;
     try {
       let body: Partial<ContenidoBloqueItemForm> | FormData;
       if (imagenFile) {
@@ -72,15 +86,26 @@ function LiveItemRow({
         fd.append("imagen_archivo", imagenFile);
         body = fd;
       } else {
-        body = { titulo, texto, imagen_url: imagenUrl, items: subItems };
+        body = { titulo, texto, imagen_url: imagenUrl !== undefined ? imagenUrl : item.imagen_url, items: subItems };
       }
       await updateItem({ id: item.id, body }).unwrap();
       setDirty(false);
       setImagenFile(null);
+      return true;
     } catch {
       Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar el ítem." });
+      return false;
     }
   }
+
+  // Mientras hay cambios sin guardar en esta fila, el Sheet puede guardarla
+  // por su cuenta al cerrar — ver onRegisterSave arriba.
+  useEffect(() => {
+    if (!dirty) return;
+    onRegisterSave?.(handleSave);
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, titulo, texto, imagenUrl, imagenFile, subItems]);
 
   async function handleDelete() {
     const r = await Swal.fire({
@@ -128,31 +153,29 @@ function LiveItemRow({
         placeholder="Título"
         className={inputCls}
       />
-      <input
-        value={imagenUrl}
-        onChange={(e) => {
-          setImagenUrl(e.target.value);
-          setImagenFile(null);
-          setDirty(true);
-          emitLive({ imagenUrl: e.target.value });
-        }}
-        placeholder="URL de imagen"
-        className={inputCls}
-      />
-      <input
-        type="file"
-        accept="image/*"
-        onChange={(e) => {
-          const file = e.target.files?.[0] ?? null;
-          setImagenFile(file);
-          if (file) setImagenUrl("");
-          setDirty(true);
-        }}
-        className="w-full text-xs text-gray-600 file:mr-3 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-[#F0F6FF] file:text-[#0056D2] hover:file:bg-[#e0edff] file:transition-colors"
-      />
-      {item.imagen_archivo && !imagenUrl && !imagenFile && (
-        <p className="text-[11px] text-gray-400 truncate">Archivo actual: {item.imagen_archivo}</p>
+      {previewSrc && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={previewSrc} alt="" className="h-20 w-full object-contain rounded-lg bg-white border border-gray-200" />
       )}
+      <MediaEdicion
+        url={imagenUrl !== undefined ? imagenUrl : item.imagen_url ?? item.imagen_archivo}
+        accept="image/*"
+        itemLabel="imagen"
+        urlPlaceholder="https://…"
+        onChange={(v) => {
+          if (v.archivo) {
+            setImagenFile(v.archivo);
+            setImagenUrl("");
+            setDirty(true);
+            emitLive({ imagenUrl: "" });
+          } else if (v.url !== undefined) {
+            setImagenUrl(v.url);
+            setImagenFile(null);
+            setDirty(true);
+            emitLive({ imagenUrl: v.url });
+          }
+        }}
+      />
       <textarea
         value={texto}
         onChange={(e) => {
@@ -237,6 +260,7 @@ export function LiveItemsEditor({
   bloqueId,
   items,
   onLiveChange,
+  onRegisterSaveAll,
 }: {
   tipoCodigo: string;
   bloqueId: number;
@@ -244,12 +268,28 @@ export function LiveItemsEditor({
   // Observador de solo lectura: ver LiveItemRow. Se invoca con el array
   // completo de ítems, reflejando el estado en edición de todas las filas.
   onLiveChange?: (items: ContenidoBloqueItem[]) => void;
+  // El Sheet registra aquí una función que guarda TODAS las filas con
+  // cambios pendientes (las que tengan onRegisterSave activo) — así puede
+  // persistirlas al cerrar sin depender del botón "Guardar cambios" de cada
+  // fila individual, que hasta ahora era el único lugar donde se guardaban.
+  onRegisterSaveAll?: (fn: () => Promise<boolean>) => void;
 }) {
   const [createItem, { isLoading: adding }] = useCreateBloqueItemMutation();
   const [reordenarItems] = useReordenarBloqueItemsMutation();
   const [liveOverrides, setLiveOverrides] = useState<Record<number, Partial<ContenidoBloqueItem>>>({});
   const label = itemLabelFor(tipoCodigo);
   const sorted = [...items].sort((a, b) => a.orden - b.orden);
+  const rowSavesRef = useRef<Record<number, () => Promise<boolean>>>({});
+
+  useEffect(() => {
+    onRegisterSaveAll?.(async () => {
+      const fns = Object.values(rowSavesRef.current);
+      if (!fns.length) return true;
+      const results = await Promise.all(fns.map((fn) => fn()));
+      return results.every(Boolean);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function handleRowLiveChange(itemId: number, patch: Partial<ContenidoBloqueItem>) {
     const next = { ...liveOverrides, [itemId]: patch };
@@ -298,6 +338,10 @@ export function LiveItemsEditor({
           canMoveUp={i > 0}
           canMoveDown={i < sorted.length - 1}
           onLiveChange={onLiveChange ? (patch) => handleRowLiveChange(item.id, patch) : undefined}
+          onRegisterSave={(fn) => {
+            if (fn) rowSavesRef.current[item.id] = fn;
+            else delete rowSavesRef.current[item.id];
+          }}
         />
       ))}
       <AddBtn label={`Agregar ${label.toLowerCase()}`} onClick={() => !adding && handleAdd()} />
