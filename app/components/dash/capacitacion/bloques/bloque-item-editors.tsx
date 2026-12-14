@@ -11,8 +11,22 @@ import {
 } from "@/redux/features/capacitacion/capacitacionApiSlice";
 import { ContenidoBloqueItem, ContenidoBloqueItemForm } from "@/redux/features/types/capacitacion/types";
 import { inputCls, IconBtn, AddBtn } from "../shared-ui";
-import { itemLabelFor, useFilePreviewUrl } from "./bloque-utils";
-import { MediaEdicion } from "@/app/components/plataforma/bloque-renderer";
+import {
+  itemLabelFor,
+  normalizeTipo,
+  useFilePreviewUrl,
+  pieDe,
+  faltaPieDeImagen,
+  appendPieDeImagen,
+  appendPieReverso,
+  mensajeDeError,
+  MENSAJE_PIE_FALTANTE,
+  MENSAJE_PIE_REVERSO_FALTANTE,
+  pieComoPieReverso,
+  pieReversoComoPie,
+} from "./bloque-utils";
+import { MediaEdicion, PieDeImagenEdicion, PieDeImagen } from "@/app/components/plataforma/bloque-renderer";
+import { medidaPara } from "./medidas-imagen";
 
 // ── Ítems de bloque (paneles / diapositivas / tarjetas) ────────
 // Cada ítem es una entidad real (ContenidoBloqueItem): se crea, guarda,
@@ -22,6 +36,8 @@ import { MediaEdicion } from "@/app/components/plataforma/bloque-renderer";
 function LiveItemRow({
   item,
   label,
+  conReverso = false,
+  tipoCodigo,
   onMove,
   canMoveUp,
   canMoveDown,
@@ -30,6 +46,10 @@ function LiveItemRow({
 }: {
   item: ContenidoBloqueItem;
   label: string;
+  // Tarjetas (R07): permite una segunda imagen para que la tarjeta se voltee.
+  conReverso?: boolean;
+  // Código del tipo del bloque padre: define la medida recomendada (R14).
+  tipoCodigo?: string;
   onMove: (dir: -1 | 1) => void;
   canMoveUp: boolean;
   canMoveDown: boolean;
@@ -59,41 +79,105 @@ function LiveItemRow({
   const [subItems, setSubItems] = useState<string[]>(item.items ?? []);
   const [newSubItem, setNewSubItem] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [pie, setPie] = useState<PieDeImagen>(pieDe(item));
+  const tieneImagen =
+    !!imagenFile ||
+    (imagenUrl !== undefined ? !!imagenUrl : !!(item.imagen_url || item.imagen_archivo));
+  // Segunda imagen (reverso, R07): mismas reglas que la primera.
+  const [reversoUrl, setReversoUrl] = useState<string | undefined>(undefined);
+  const [reversoFile, setReversoFile] = useState<File | null>(null);
+  const reversoPreviewUrl = useFilePreviewUrl(reversoFile);
+  const reversoSrc =
+    reversoPreviewUrl ?? reversoUrl ?? item.imagen_reverso_url ?? item.imagen_reverso_archivo ?? null;
+  const [pieReverso, setPieReverso] = useState<PieDeImagen>(pieReversoComoPie(item));
+  const tieneReverso =
+    !!reversoFile ||
+    (reversoUrl !== undefined ? !!reversoUrl : !!(item.imagen_reverso_url || item.imagen_reverso_archivo));
 
   function emitLive(partial: {
     titulo?: string;
     texto?: string;
     imagenUrl?: string;
     subItems?: string[];
+    pie?: PieDeImagen;
+    reversoUrl?: string;
+    pieReverso?: PieDeImagen;
   }) {
     onLiveChange?.({
       titulo: partial.titulo ?? titulo,
       texto: partial.texto ?? texto,
       imagen_url: partial.imagenUrl ?? imagenUrl ?? item.imagen_url ?? "",
       items: partial.subItems ?? subItems,
+      ...(partial.pie ?? pie),
+      ...(conReverso
+        ? {
+            imagen_reverso_url: partial.reversoUrl ?? reversoUrl ?? item.imagen_reverso_url ?? "",
+            // Un cambio de la segunda imagen reemplaza el archivo guardado.
+            ...(partial.reversoUrl !== undefined || reversoUrl !== undefined
+              ? { imagen_reverso_archivo: null }
+              : {}),
+            ...pieComoPieReverso(partial.pieReverso ?? pieReverso),
+          }
+        : {}),
     });
   }
 
   async function handleSave(): Promise<boolean> {
     if (!dirty) return true;
+    if (faltaPieDeImagen(tieneImagen, pie)) {
+      Swal.fire({
+        icon: "warning",
+        title: "Falta el pie de imagen",
+        text: `${label}: ${MENSAJE_PIE_FALTANTE}`,
+      });
+      return false;
+    }
+    if (conReverso && faltaPieDeImagen(tieneReverso, pieReverso)) {
+      Swal.fire({
+        icon: "warning",
+        title: "Falta el pie de la segunda imagen",
+        text: `${label}: ${MENSAJE_PIE_REVERSO_FALTANTE}`,
+      });
+      return false;
+    }
     try {
       let body: Partial<ContenidoBloqueItemForm> | FormData;
-      if (imagenFile) {
+      if (imagenFile || reversoFile) {
         const fd = new FormData();
         fd.append("titulo", titulo);
         fd.append("texto", texto);
         fd.append("items", JSON.stringify(subItems));
-        fd.append("imagen_archivo", imagenFile);
+        if (imagenFile) fd.append("imagen_archivo", imagenFile);
+        else if (imagenUrl !== undefined) fd.append("imagen_url", imagenUrl);
+        appendPieDeImagen(fd, pie);
+        if (conReverso) {
+          if (reversoFile) fd.append("imagen_reverso_archivo", reversoFile);
+          else if (reversoUrl !== undefined) fd.append("imagen_reverso_url", reversoUrl);
+          appendPieReverso(fd, pieComoPieReverso(pieReverso));
+        }
         body = fd;
       } else {
-        body = { titulo, texto, imagen_url: imagenUrl !== undefined ? imagenUrl : item.imagen_url, items: subItems };
+        body = {
+          titulo,
+          texto,
+          imagen_url: imagenUrl !== undefined ? imagenUrl : item.imagen_url,
+          ...pie,
+          ...(conReverso
+            ? {
+                imagen_reverso_url: reversoUrl !== undefined ? reversoUrl : item.imagen_reverso_url ?? "",
+                ...pieComoPieReverso(pieReverso),
+              }
+            : {}),
+          items: subItems,
+        };
       }
       await updateItem({ id: item.id, body }).unwrap();
       setDirty(false);
       setImagenFile(null);
+      setReversoFile(null);
       return true;
-    } catch {
-      Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar el ítem." });
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "Error", text: mensajeDeError(err, "No se pudo guardar el ítem.") });
       return false;
     }
   }
@@ -105,13 +189,14 @@ function LiveItemRow({
     onRegisterSave?.(handleSave);
     return () => onRegisterSave?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, titulo, texto, imagenUrl, imagenFile, subItems]);
+  }, [dirty, titulo, texto, imagenUrl, imagenFile, subItems, pie, reversoUrl, reversoFile, pieReverso]);
 
   async function handleDelete() {
     const r = await Swal.fire({
       icon: "warning",
       title: `¿Eliminar ${label.toLowerCase()}?`,
       showCancelButton: true,
+      cancelButtonText: "Cancelar",
       confirmButtonText: "Sí",
       confirmButtonColor: "#dc2626",
     });
@@ -129,16 +214,16 @@ function LiveItemRow({
         <p className="text-xs font-semibold text-gray-500">{label}</p>
         <div className="flex items-center gap-0.5">
           {canMoveUp && (
-            <IconBtn onClick={() => onMove(-1)}>
+            <IconBtn onClick={() => onMove(-1)} title={`Subir ${label.toLowerCase()}`}>
               <ChevronDown className="w-3 h-3 rotate-180" />
             </IconBtn>
           )}
           {canMoveDown && (
-            <IconBtn onClick={() => onMove(1)}>
+            <IconBtn onClick={() => onMove(1)} title={`Bajar ${label.toLowerCase()}`}>
               <ChevronDown className="w-3 h-3" />
             </IconBtn>
           )}
-          <IconBtn onClick={handleDelete} danger>
+          <IconBtn onClick={handleDelete} danger title={`Eliminar ${label.toLowerCase()}`}>
             <Trash2 className="w-3 h-3" />
           </IconBtn>
         </div>
@@ -151,17 +236,23 @@ function LiveItemRow({
           emitLive({ titulo: e.target.value });
         }}
         placeholder="Título"
+        aria-label={`Título de ${label.toLowerCase()}`}
         className={inputCls}
       />
       {previewSrc && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={previewSrc} alt="" className="h-20 w-full object-contain rounded-lg bg-white border border-gray-200" />
+        <img
+          src={previewSrc}
+          alt={pie.imagen_descripcion.trim()}
+          className="h-20 w-full object-contain rounded-lg bg-white border border-gray-200"
+        />
       )}
       <MediaEdicion
         url={imagenUrl !== undefined ? imagenUrl : item.imagen_url ?? item.imagen_archivo}
         accept="image/*"
         itemLabel="imagen"
         urlPlaceholder="https://…"
+        medida={tipoCodigo ? medidaPara(tipoCodigo) : undefined}
         onChange={(v) => {
           if (v.archivo) {
             setImagenFile(v.archivo);
@@ -176,6 +267,64 @@ function LiveItemRow({
           }
         }}
       />
+      {tieneImagen && (
+        <PieDeImagenEdicion
+          pie={pie}
+          etiqueta={`imagen de ${label.toLowerCase()}`}
+          onChange={(v) => {
+            setPie(v);
+            setDirty(true);
+            emitLive({ pie: v });
+          }}
+        />
+      )}
+      {conReverso && (
+        <div className="space-y-2 border-t border-dashed border-gray-200 pt-2">
+          <p className="text-xs text-gray-600">
+            <span className="font-semibold">Segunda imagen (opcional).</span> Con ella la tarjeta se
+            voltea: al frente la imagen y el título; al reverso esta imagen y el texto.
+          </p>
+          {reversoSrc && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={reversoSrc}
+              alt={pieReverso.imagen_descripcion.trim()}
+              className="h-20 w-full object-contain rounded-lg bg-white border border-gray-200"
+            />
+          )}
+          <MediaEdicion
+            url={reversoUrl !== undefined ? reversoUrl : item.imagen_reverso_url || item.imagen_reverso_archivo || null}
+            accept="image/*"
+            itemLabel="segunda imagen"
+            urlPlaceholder="https://…"
+            medida={tipoCodigo ? medidaPara(tipoCodigo) : undefined}
+            onChange={(v) => {
+              if (v.archivo) {
+                setReversoFile(v.archivo);
+                setReversoUrl("");
+                setDirty(true);
+                emitLive({ reversoUrl: "" });
+              } else if (v.url !== undefined) {
+                setReversoUrl(v.url);
+                setReversoFile(null);
+                setDirty(true);
+                emitLive({ reversoUrl: v.url });
+              }
+            }}
+          />
+          {tieneReverso && (
+            <PieDeImagenEdicion
+              pie={pieReverso}
+              etiqueta={`segunda imagen de ${label.toLowerCase()}`}
+              onChange={(v) => {
+                setPieReverso(v);
+                setDirty(true);
+                emitLive({ pieReverso: v });
+              }}
+            />
+          )}
+        </div>
+      )}
       <textarea
         value={texto}
         onChange={(e) => {
@@ -184,6 +333,7 @@ function LiveItemRow({
           emitLive({ texto: e.target.value });
         }}
         placeholder="Texto / descripción (opcional)"
+        aria-label={`Texto de ${label.toLowerCase()}`}
         rows={2}
         className={inputCls + " resize-none"}
       />
@@ -201,6 +351,7 @@ function LiveItemRow({
                 emitLive({ subItems: next });
               }}
               danger
+              title="Quitar ítem de la lista"
             >
               <Trash2 className="w-3 h-3" />
             </IconBtn>
@@ -211,6 +362,7 @@ function LiveItemRow({
             value={newSubItem}
             onChange={(e) => setNewSubItem(e.target.value)}
             placeholder="Nuevo ítem de la lista…"
+            aria-label="Nuevo ítem de la lista"
             className={inputCls}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -236,6 +388,8 @@ function LiveItemRow({
                 emitLive({ subItems: next });
               }
             }}
+            aria-label="Agregar ítem a la lista"
+            title="Agregar ítem a la lista"
             className="px-3 py-2 text-xs font-medium text-white bg-[#1c2634] rounded-lg flex-shrink-0"
           >
             +
@@ -334,6 +488,8 @@ export function LiveItemsEditor({
           key={item.id}
           item={item}
           label={`${label} ${i + 1}`}
+          conReverso={normalizeTipo(tipoCodigo) === "texto-tarjetas"}
+          tipoCodigo={tipoCodigo}
           onMove={(dir) => handleMove(i, dir)}
           canMoveUp={i > 0}
           canMoveDown={i < sorted.length - 1}

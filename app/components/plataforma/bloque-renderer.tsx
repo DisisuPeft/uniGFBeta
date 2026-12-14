@@ -1,12 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, X, Bold, Italic, Underline as UnderlineIcon, List as ListIcon, Link2, ZoomIn } from "lucide-react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  ChevronLeft, ChevronRight, X, Bold, Italic, Underline as UnderlineIcon, List as ListIcon, Link2, ZoomIn,
+  AlignLeft, AlignCenter, AlignJustify, RefreshCw, CheckCircle2, XCircle,
+} from "lucide-react";
+import { EditorContent, Extension, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
-import { sanitizeRichText, stripRichTextTags } from "@/app/components/dash/capacitacion/bloques/bloque-utils";
+import {
+  ALINEACIONES,
+  alineacionDesdeEstilo,
+  sanitizeRichText,
+  stripRichTextTags,
+  type Alineacion,
+} from "@/app/components/dash/capacitacion/bloques/bloque-utils";
+import {
+  errorDeArchivo,
+  FORMATOS_IMAGEN,
+  medidaPara,
+  textoRecomendacion,
+  type MedidaImagen,
+} from "@/app/components/dash/capacitacion/bloques/medidas-imagen";
 import {
   BloqueContenido,
   ContenidoBloqueItemPlataforma,
@@ -26,6 +42,121 @@ interface ModoEdicion {
   onFilasChange?: (filas: Record<string, string>[]) => void;
   onVarianteChange?: (variante: string) => void;
   onEmbedUrlChange?: (url: string) => void;
+  onPieChange?: (pie: PieDeImagen) => void;
+  onRespuestaVerdaderoChange?: (respuesta: boolean) => void;
+  onExplicacionChange?: (explicacion: string) => void;
+}
+
+// Pie de imagen: referencia de toda imagen de contenido. La descripción es
+// obligatoria cuando hay imagen (el backend la exige) y también se usa como
+// texto alternativo; fuente y fecha son opcionales (p. ej. "Archivo INEGI",
+// "Marzo 2024").
+export interface PieDeImagen {
+  imagen_descripcion: string;
+  imagen_fuente: string;
+  imagen_fecha: string;
+}
+
+export function piePartes(pie: Partial<PieDeImagen> | null | undefined): string[] {
+  if (!pie) return [];
+  const partes: string[] = [];
+  const d = pie.imagen_descripcion?.trim();
+  const f = pie.imagen_fuente?.trim();
+  const t = pie.imagen_fecha?.trim();
+  if (d) partes.push(d);
+  if (f) partes.push(`Fuente: ${f}`);
+  if (t) partes.push(t);
+  return partes;
+}
+
+// Contenido del <figcaption>: "Descripción · Fuente: X · Fecha".
+export function PieDeImagenTexto({
+  pie,
+  className = "",
+}: {
+  pie: Partial<PieDeImagen> | null | undefined;
+  className?: string;
+}) {
+  const partes = piePartes(pie);
+  if (!partes.length) return null;
+  return (
+    <figcaption className={`text-xs text-gray-600 leading-snug ${className}`}>
+      {partes.join(" · ")}
+    </figcaption>
+  );
+}
+
+// Campos del pie de imagen para el editor (bloques y sus ítems). Se muestran
+// solo cuando hay imagen; la descripción vacía se marca como inválida.
+export function PieDeImagenEdicion({
+  pie,
+  onChange,
+  etiqueta = "imagen",
+}: {
+  pie: Partial<PieDeImagen>;
+  onChange: (pie: PieDeImagen) => void;
+  etiqueta?: string;
+}) {
+  const valor: PieDeImagen = {
+    imagen_descripcion: pie.imagen_descripcion ?? "",
+    imagen_fuente: pie.imagen_fuente ?? "",
+    imagen_fecha: pie.imagen_fecha ?? "",
+  };
+  const faltaDescripcion = !valor.imagen_descripcion.trim();
+  const errorId = useId();
+  const set = (campo: keyof PieDeImagen, v: string) => onChange({ ...valor, [campo]: v });
+  const input =
+    "w-full border rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-blue-400";
+  return (
+    <fieldset className="rounded-lg border border-gray-200 bg-gray-50 p-2.5 space-y-2">
+      <legend className="px-1 text-xs font-semibold text-gray-700">
+        Pie de {etiqueta}
+      </legend>
+      <label className="block text-xs text-gray-700">
+        Descripción <span aria-hidden="true" className="text-red-600">*</span>
+        <input
+          type="text"
+          value={valor.imagen_descripcion}
+          onChange={(e) => set("imagen_descripcion", e.target.value)}
+          maxLength={300}
+          required
+          aria-invalid={faltaDescripcion}
+          aria-describedby={faltaDescripcion ? errorId : undefined}
+          placeholder="¿Qué muestra la imagen?"
+          className={`${input} mt-0.5 ${faltaDescripcion ? "border-red-400" : "border-gray-300"}`}
+        />
+      </label>
+      {faltaDescripcion && (
+        <p id={errorId} className="text-xs text-red-700">
+          La descripción del pie de {etiqueta} es obligatoria.
+        </p>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label className="block text-xs text-gray-700">
+          Fuente (opcional)
+          <input
+            type="text"
+            value={valor.imagen_fuente}
+            onChange={(e) => set("imagen_fuente", e.target.value)}
+            maxLength={200}
+            placeholder="Autor, archivo o sitio"
+            className={`${input} mt-0.5 border-gray-300`}
+          />
+        </label>
+        <label className="block text-xs text-gray-700">
+          Fecha (opcional)
+          <input
+            type="text"
+            value={valor.imagen_fecha}
+            onChange={(e) => set("imagen_fecha", e.target.value)}
+            maxLength={100}
+            placeholder="Ej. Marzo 2024"
+            className={`${input} mt-0.5 border-gray-300`}
+          />
+        </label>
+      </div>
+    </fieldset>
+  );
 }
 
 interface Props {
@@ -37,6 +168,17 @@ interface Props {
   // vivo (bloques-section.tsx), nunca la plataforma del alumno ni PreviewPane.
   vacioPlaceholder?: boolean;
   modoEdicion?: ModoEdicion;
+  // "Verdadero o falso" (R16): la plataforma manda la respuesta al servidor y
+  // recibe el resultado. Sin esta función (editor, vista previa) el resultado
+  // se simula con la respuesta correcta que el editor ya conoce.
+  onResponderQuiz?: (bloqueId: number, opcionId: number) => Promise<ResultadoQuiz>;
+}
+
+export interface ResultadoQuiz {
+  correcta: boolean;
+  // Texto de la opción correcta ("Verdadero"/"Falso"), si el servidor la dio.
+  respuestaCorrecta: string | null;
+  explicacion: string;
 }
 
 // Texto editable directamente sobre el render (contenteditable no
@@ -96,6 +238,29 @@ function EditableTexto({
 // selección): el formato HTML no es algo que todo instructor sepa que puede
 // agregar por su cuenta, así que el control tiene que anunciarse solo, no
 // descubrirse seleccionando texto a ciegas.
+// Alineación de párrafos (R08) sin dependencias nuevas: un atributo global
+// del párrafo que se guarda como class="text-center|text-justify" — las
+// únicas clases que dejan pasar los dos saneadores (frontend y backend).
+const AlineacionDeParrafo = Extension.create({
+  name: "alineacionDeParrafo",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph"],
+        attributes: {
+          alineacion: {
+            default: null,
+            parseHTML: (el: HTMLElement) =>
+              ALINEACIONES.find((a) => el.classList.contains(`text-${a}`)) ?? null,
+            renderHTML: (attrs: { alineacion?: Alineacion | null }) =>
+              attrs.alineacion ? { class: `text-${attrs.alineacion}` } : {},
+          },
+        },
+      },
+    ];
+  },
+});
+
 export function RichTextEditable({
   value,
   onChange,
@@ -117,6 +282,7 @@ export function RichTextEditable({
       StarterKit.configure({ heading: false, codeBlock: false, blockquote: false, horizontalRule: false }),
       Underline,
       Link.configure({ openOnClick: false, autolink: false }),
+      AlineacionDeParrafo,
     ],
     content: value,
     immediatelyRender: false,
@@ -124,7 +290,13 @@ export function RichTextEditable({
       // Limpia al pegar, no solo al guardar (plan §7): evita que el
       // instructor vea por un instante formato externo que luego
       // desaparece al salir del campo.
-      transformPastedHTML: (html: string) => sanitizeRichText(html),
+      transformPastedHTML: (html: string) => sanitizeRichText(alineacionDesdeEstilo(html)),
+      // Nombre accesible del área de texto (role="textbox" de ProseMirror):
+      // sin él, un lector de pantalla solo anuncia "cuadro de texto".
+      attributes: {
+        "aria-label": placeholder.replace(/…$/, ""),
+        "aria-multiline": "true",
+      },
     },
     onUpdate: ({ editor }) => {
       setIsEmpty(editor.isEmpty);
@@ -209,6 +381,30 @@ export function RichTextEditable({
             <ListIcon className="w-3.5 h-3.5" />
           </button>
         )}
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-gray-200" />
+        {([
+          [null, "Alinear a la izquierda", AlignLeft],
+          ["center", "Centrar", AlignCenter],
+          ["justify", "Justificar", AlignJustify],
+        ] as const).map(([alineacion, nombre, Icono]) => {
+          const activa = alineacion
+            ? editor.isActive("paragraph", { alineacion })
+            : !ALINEACIONES.some((a) => editor.isActive("paragraph", { alineacion: a }));
+          return (
+            <button
+              key={nombre}
+              type="button"
+              onMouseDown={noStealFocus}
+              onClick={() => editor.chain().focus().updateAttributes("paragraph", { alineacion }).run()}
+              className={btnCls(activa)}
+              title={nombre}
+              aria-label={nombre}
+              aria-pressed={activa}
+            >
+              <Icono className="w-3.5 h-3.5" />
+            </button>
+          );
+        })}
         {linkPopoverOpen && (
           // Sin onMouseDown={noStealFocus} en este contenedor (a diferencia
           // de los botones): el <input> sí necesita el foco/clic nativo del
@@ -265,7 +461,7 @@ export function RichTextEditable({
         )}
         <EditorContent
           editor={editor}
-          className="outline-none [&_.ProseMirror]:outline-none [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline [&_a]:text-blue-600"
+          className="outline-none [&_.ProseMirror]:outline-none [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline [&_a]:text-blue-600"
         />
       </div>
     </div>
@@ -344,6 +540,7 @@ export function MediaEdicion({
   urlPlaceholder,
   urlHint,
   onChange,
+  medida,
 }: {
   url: string | null;
   accept: string;
@@ -351,11 +548,15 @@ export function MediaEdicion({
   urlPlaceholder: string;
   urlHint?: string;
   onChange: (v: { url?: string; archivo?: File }) => void;
+  // Imágenes (R14): medida de referencia del tipo de bloque — se muestra y
+  // se valida el archivo (formato y peso) antes de aceptarlo.
+  medida?: MedidaImagen;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"url" | "archivo">("url");
   const [urlDraft, setUrlDraft] = useState(url ?? "");
   const [fileName, setFileName] = useState<string | null>(null);
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
 
   if (!open) {
     return (
@@ -385,6 +586,8 @@ export function MediaEdicion({
         </button>
       </div>
 
+      {medida && <p className="text-[11px] text-gray-600">{textoRecomendacion(medida)}</p>}
+
       {tab === "url" ? (
         <div className="space-y-1">
           <input
@@ -406,17 +609,28 @@ export function MediaEdicion({
           </span>
           <input
             type="file"
-            accept={accept}
+            accept={medida ? FORMATOS_IMAGEN : accept}
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0] ?? null;
               if (!file) return;
+              const error = medida ? errorDeArchivo(file, medida) : null;
+              setErrorArchivo(error);
+              if (error) {
+                e.target.value = "";
+                return;
+              }
               onChange({ archivo: file });
               setFileName(file.name);
               setUrlDraft("");
             }}
           />
         </label>
+      )}
+      {errorArchivo && (
+        <p role="alert" className="text-xs text-red-700">
+          {errorArchivo}
+        </p>
       )}
 
       <div className="flex justify-end gap-2">
@@ -613,9 +827,11 @@ function VideoBloque({ url, streamUrl, onEnded }: { url: string | null; streamUr
 function ImagenEdicion({
   url,
   onImagenChange,
+  tipoCodigo,
 }: {
   url: string | null;
   onImagenChange: (v: { url?: string; archivo?: File }) => void;
+  tipoCodigo: string;
 }) {
   return (
     <MediaEdicion
@@ -624,6 +840,7 @@ function ImagenEdicion({
       itemLabel="imagen"
       urlPlaceholder="https://…"
       onChange={onImagenChange}
+      medida={medidaPara(tipoCodigo)}
     />
   );
 }
@@ -633,7 +850,9 @@ function ImagenEdicion({
 // o estirar/recortar la imagen principal para llenar el ancho.
 function ImagenConFondoDifuminado({ url, alt }: { url: string; alt: string }) {
   return (
-    <div className="relative w-full h-80 overflow-hidden rounded-xl bg-gray-100">
+    // 16:9 (R14): la misma proporción en cualquier ventana; la imagen nunca se
+    // recorta (object-contain) y el fondo difuminado rellena lo que sobre.
+    <div className="relative w-full aspect-video overflow-hidden rounded-xl bg-gray-100">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={url}
@@ -658,16 +877,23 @@ function ImagenBloque({
   dinamico,
   vacioPlaceholder,
   modoEdicion,
+  pie,
+  tipoCodigo,
 }: {
+  tipoCodigo: string;
   url: string | null;
   texto: string | null;
   items: string[] | null;
   dinamico: boolean;
   vacioPlaceholder?: boolean;
   modoEdicion?: ModoEdicion;
+  pie?: Partial<PieDeImagen>;
 }) {
   const [open, setOpen] = useState(false);
   const hasItems = !!items?.length;
+  // La descripción del pie es el texto alternativo; si un bloque antiguo no
+  // la tiene, se cae al texto del bloque como antes.
+  const alt = pie?.imagen_descripcion?.trim() || stripRichTextTags(texto);
 
   // Compartido entre edición y solo lectura: el lienzo deshabilita los clics
   // sobre la vista colapsada (pointer-events-none en LienzoBloqueCard, para
@@ -693,7 +919,7 @@ function ImagenBloque({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={url}
-        alt={stripRichTextTags(texto)}
+        alt={alt}
         className="max-w-full max-h-full rounded-lg object-contain"
         onClick={(e) => e.stopPropagation()}
       />
@@ -703,12 +929,22 @@ function ImagenBloque({
   if (modoEdicion) {
     return (
       <div className="my-5 not-prose space-y-2">
-        {url && <ImagenConFondoDifuminado url={url} alt={stripRichTextTags(texto)} />}
+        {url && <ImagenConFondoDifuminado url={url} alt={alt} />}
         {/* Siempre visible, nunca solo al pasar el mouse (group-hover): en
             pantallas táctiles no hay hover, así que un admin en tablet no
             tenía ninguna forma de descubrir que podía cambiar la imagen ya
             puesta. */}
-        <ImagenEdicion url={url} onImagenChange={(v) => modoEdicion.onImagenChange?.(v)} />
+        <ImagenEdicion
+          url={url}
+          tipoCodigo={tipoCodigo}
+          onImagenChange={(v) => modoEdicion.onImagenChange?.(v)}
+        />
+        {url && (
+          <PieDeImagenEdicion
+            pie={pie ?? {}}
+            onChange={(v) => modoEdicion.onPieChange?.(v)}
+          />
+        )}
         {dinamico && url && (
           <button
             type="button"
@@ -750,17 +986,20 @@ function ImagenBloque({
   return (
     <div className="my-5 not-prose">
       {url && (
-        <button
-          type="button"
-          onClick={() => dinamico && setOpen(true)}
-          className={`block w-full rounded-xl overflow-hidden ${dinamico ? "cursor-zoom-in" : "cursor-default"}`}
-        >
-          <ImagenConFondoDifuminado url={url} alt={stripRichTextTags(texto)} />
-        </button>
+        <figure className="m-0">
+          <button
+            type="button"
+            onClick={() => dinamico && setOpen(true)}
+            className={`block w-full rounded-xl overflow-hidden ${dinamico ? "cursor-zoom-in" : "cursor-default"}`}
+          >
+            <ImagenConFondoDifuminado url={url} alt={alt} />
+          </button>
+          <PieDeImagenTexto pie={pie} className="mt-1.5" />
+        </figure>
       )}
       {texto && (
         <div
-          className={`text-sm text-gray-700 leading-relaxed [&_p]:my-0 ${url ? "mt-2" : ""}`}
+          className={`text-sm text-gray-700 leading-relaxed [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline ${url ? "mt-2" : ""}`}
           dangerouslySetInnerHTML={{ __html: sanitizeRichText(texto) }}
         />
       )}
@@ -780,49 +1019,305 @@ function ImagenBloque({
   );
 }
 
-function SlideCarousel({
-  slides,
-  variant,
-}: {
-  slides: ContenidoBloqueItemPlataforma[];
-  variant: "presentacion" | "panel";
-}) {
-  const [index, setIndex] = useState(0);
-  if (!slides.length) return null;
+// "Verdadero o falso" (R16): una afirmación, dos botones y, al responder, si
+// acertó, cuál era la respuesta correcta y una explicación breve. Se puede
+// volver a intentar; cada intento queda registrado en el servidor.
+const OPCIONES_VF = ["Verdadero", "Falso"] as const;
 
-  const slide = slides[index];
-  const go = (dir: -1 | 1) =>
-    setIndex((i) => (i + dir + slides.length) % slides.length);
+function mensajeDeErrorQuiz(err: unknown): string {
+  const data = (err as { data?: unknown } | null)?.data;
+  if (typeof data === "string" && data.trim()) return data;
+  if (data && typeof data === "object") {
+    for (const valor of Object.values(data as Record<string, unknown>)) {
+      if (typeof valor === "string") return valor;
+      if (Array.isArray(valor) && typeof valor[0] === "string") return valor[0];
+    }
+  }
+  return "No se pudo registrar tu respuesta. Inténtalo de nuevo.";
+}
+
+function VerdaderoFalsoBloque({
+  bloque,
+  modoEdicion,
+  vacioPlaceholder,
+  onResponder,
+}: {
+  bloque: BloqueContenido;
+  modoEdicion?: ModoEdicion;
+  vacioPlaceholder?: boolean;
+  onResponder?: (bloqueId: number, opcionId: number) => Promise<ResultadoQuiz>;
+}) {
+  const idBase = useId();
+  const [resultado, setResultado] = useState<ResultadoQuiz | null>(null);
+  const [elegida, setElegida] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  if (modoEdicion) {
+    const respuesta = bloque.respuesta_verdadero;
+    return (
+      <div className="my-5 not-prose space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+        <RichTextEditable
+          value={bloque.texto ?? ""}
+          onChange={(v) => modoEdicion.onTextoChange?.(v)}
+          variante="prosa"
+          placeholder="Escribe la afirmación que el colaborador debe calificar…"
+          className="text-sm text-gray-800 leading-relaxed"
+        />
+        <fieldset>
+          <legend className="text-xs font-semibold text-gray-700">Respuesta correcta</legend>
+          <div className="mt-1 flex gap-4">
+            {OPCIONES_VF.map((op) => (
+              <label key={op} className="flex items-center gap-1.5 text-sm text-gray-700">
+                <input
+                  type="radio"
+                  name={`${idBase}-respuesta`}
+                  checked={respuesta === (op === "Verdadero")}
+                  onChange={() => modoEdicion.onRespuestaVerdaderoChange?.(op === "Verdadero")}
+                />
+                {op}
+              </label>
+            ))}
+          </div>
+          {respuesta == null && (
+            <p className="mt-1 text-xs text-amber-700">Elige cuál es la respuesta correcta.</p>
+          )}
+        </fieldset>
+        <div>
+          <label htmlFor={`${idBase}-explicacion`} className="text-xs font-semibold text-gray-700">
+            Explicación (se muestra después de responder)
+          </label>
+          <textarea
+            id={`${idBase}-explicacion`}
+            value={bloque.explicacion ?? ""}
+            onChange={(e) => modoEdicion.onExplicacionChange?.(e.target.value)}
+            rows={2}
+            placeholder="Por qué la respuesta es esa, en una o dos frases."
+            className="mt-1 w-full rounded-md border border-gray-300 bg-white p-2 text-sm"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (!stripRichTextTags(bloque.texto).trim()) {
+    return vacioPlaceholder ? <EstadoVacio mensaje="Esta pregunta no tiene afirmación todavía." /> : null;
+  }
+
+  async function responder(op: (typeof OPCIONES_VF)[number]) {
+    setElegida(op);
+    setError(null);
+    if (onResponder) {
+      const opcion = bloque.opciones?.find((o) => o.texto === op);
+      if (!opcion) {
+        setError("Esta pregunta todavía no tiene sus respuestas configuradas.");
+        return;
+      }
+      setEnviando(true);
+      try {
+        setResultado(await onResponder(bloque.id, opcion.id));
+      } catch (err) {
+        setError(mensajeDeErrorQuiz(err));
+      } finally {
+        setEnviando(false);
+      }
+      return;
+    }
+    // Vista previa del editor: se simula con la respuesta que ya conoce.
+    if (bloque.respuesta_verdadero == null) {
+      setError("Vista previa: todavía no se eligió la respuesta correcta.");
+      return;
+    }
+    const correcta = bloque.respuesta_verdadero ? "Verdadero" : "Falso";
+    setResultado({ correcta: op === correcta, respuestaCorrecta: correcta, explicacion: bloque.explicacion ?? "" });
+  }
 
   return (
-    <div className="not-prose">
-      <div className="relative rounded-xl overflow-hidden bg-gray-900 min-h-[220px]">
-        {(slide.imagen_url || slide.imagen_archivo) && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={slide.imagen_url || slide.imagen_archivo || ""}
-            alt={slide.titulo ?? ""}
-            className="absolute inset-0 w-full h-full object-cover opacity-70"
-          />
+    <div className="my-5 not-prose rounded-xl border border-gray-200 bg-white p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#0056D2]">Verdadero o falso</p>
+      <div
+        id={`${idBase}-afirmacion`}
+        className="mt-1 text-sm text-gray-800 leading-relaxed [&_p]:my-0 [&_a]:underline"
+        dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+      />
+      {!resultado ? (
+        <div role="group" aria-labelledby={`${idBase}-afirmacion`} className="mt-3 flex flex-wrap gap-2">
+          {OPCIONES_VF.map((op) => (
+            <button
+              key={op}
+              type="button"
+              disabled={enviando}
+              onClick={() => responder(op)}
+              className="min-h-11 rounded-lg border border-[#0056D2] px-5 text-sm font-semibold text-[#0056D2] hover:bg-blue-50 disabled:opacity-60"
+            >
+              {op}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div role="status" aria-live="polite">
+        {resultado && (
+          <div
+            className={`mt-3 rounded-lg border p-3 text-sm ${
+              resultado.correcta ? "border-green-200 bg-green-50 text-green-900" : "border-red-200 bg-red-50 text-red-900"
+            }`}
+          >
+            <p className="flex items-center gap-1.5 font-semibold">
+              {resultado.correcta ? (
+                <CheckCircle2 className="h-4 w-4" aria-hidden />
+              ) : (
+                <XCircle className="h-4 w-4" aria-hidden />
+              )}
+              {resultado.correcta ? "¡Correcto!" : "Incorrecto"}
+            </p>
+            <p className="mt-1">
+              Respondiste: {elegida}.
+              {!resultado.correcta && resultado.respuestaCorrecta && (
+                <> La respuesta correcta es: {resultado.respuestaCorrecta}.</>
+              )}
+            </p>
+            {resultado.explicacion && <p className="mt-1">{resultado.explicacion}</p>}
+            <button
+              type="button"
+              onClick={() => {
+                setResultado(null);
+                setElegida(null);
+              }}
+              className="mt-2 text-sm font-semibold underline"
+            >
+              Intentar de nuevo
+            </button>
+          </div>
         )}
-        <div className="relative z-10 p-5 flex flex-col justify-end min-h-[220px] text-white">
-          {slide.titulo && <h4 className="text-lg font-bold mb-1">{slide.titulo}</h4>}
-          {slide.texto && <p className="text-sm text-white/90 mb-2">{slide.texto}</p>}
-          {!!slide.items?.length && (
-            <ol className="text-sm space-y-0.5 list-decimal list-inside text-white/90">
-              {slide.items.map((it, i) => (
-                <li key={i}>{it}</li>
-              ))}
-            </ol>
-          )}
+      </div>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// "Solo imagen" (R15): una imagen 16:9 con su pie, sin texto ni lista.
+function SoloImagenBloque({
+  url,
+  pie,
+  vacioPlaceholder,
+  modoEdicion,
+}: {
+  url: string | null;
+  pie?: Partial<PieDeImagen>;
+  vacioPlaceholder?: boolean;
+  modoEdicion?: ModoEdicion;
+}) {
+  const alt = pie?.imagen_descripcion?.trim() ?? "";
+  if (modoEdicion) {
+    return (
+      <div className="my-5 not-prose space-y-2">
+        {url && <ImagenConFondoDifuminado url={url} alt={alt} />}
+        <ImagenEdicion
+          url={url}
+          tipoCodigo="solo-imagen"
+          onImagenChange={(v) => modoEdicion.onImagenChange?.(v)}
+        />
+        {url && (
+          <PieDeImagenEdicion pie={pie ?? {}} onChange={(v) => modoEdicion.onPieChange?.(v)} />
+        )}
+      </div>
+    );
+  }
+  if (!url) {
+    return vacioPlaceholder ? <EstadoVacio mensaje="Este bloque no tiene imagen todavía." /> : null;
+  }
+  return (
+    <figure className="my-5 not-prose m-0">
+      <ImagenConFondoDifuminado url={url} alt={alt} />
+      <PieDeImagenTexto pie={pie} className="mt-1.5" />
+    </figure>
+  );
+}
+
+// Reporte dic 2026, apartado 4 (opción B): presentación y paneles conservan
+// cada uno un uso propio.
+//  - Presentación: avance en orden con flechas (sin dar la vuelta),
+//    desplazamiento lateral, formato horizontal 16:9 y barra de progreso.
+//  - Paneles: pestañas en cualquier orden, el contenido aparece de forma
+//    gradual, formato compacto (imagen 4:3 con el texto al lado) y la pestaña
+//    activa marcada como indicador.
+function imagenDeItem(it: ContenidoBloqueItemPlataforma): string {
+  return it.imagen_url || it.imagen_archivo || "";
+}
+
+function Presentacion({ slides }: { slides: ContenidoBloqueItemPlataforma[] }) {
+  const [index, setIndex] = useState(0);
+  const idBase = useId();
+  if (!slides.length) return null;
+  const actual = Math.min(index, slides.length - 1);
+  const slide = slides[actual];
+  const primera = actual === 0;
+  const ultima = actual === slides.length - 1;
+  const ir = (i: number) => setIndex(Math.max(0, Math.min(slides.length - 1, i)));
+
+  return (
+    <section
+      aria-roledescription="presentación"
+      aria-label="Presentación"
+      className="not-prose"
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight") ir(actual + 1);
+        if (e.key === "ArrowLeft") ir(actual - 1);
+      }}
+    >
+      <div className="relative rounded-xl overflow-hidden bg-gray-900 aspect-video min-h-[220px]">
+        <div
+          className="flex h-full transition-transform duration-500 ease-out motion-reduce:transition-none"
+          style={{ transform: `translateX(-${actual * 100}%)` }}
+        >
+          {slides.map((it, i) => {
+            const img = imagenDeItem(it);
+            const visible = i === actual;
+            return (
+              <div
+                key={it.id ?? i}
+                role="group"
+                aria-roledescription="diapositiva"
+                aria-label={`${i + 1} de ${slides.length}`}
+                aria-hidden={!visible}
+                inert={!visible}
+                className="relative w-full h-full flex-shrink-0"
+              >
+                {img && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={img}
+                    alt={it.imagen_descripcion?.trim() || it.titulo || ""}
+                    className="absolute inset-0 w-full h-full object-cover opacity-70"
+                  />
+                )}
+                <div className="relative z-10 p-5 sm:px-14 flex flex-col justify-end h-full text-white bg-gradient-to-t from-black/60 to-transparent">
+                  {it.titulo && <h4 className="text-lg font-bold mb-1">{it.titulo}</h4>}
+                  {it.texto && <p className="text-sm text-white/90 mb-2">{it.texto}</p>}
+                  {!!it.items?.length && (
+                    <ol className="text-sm space-y-0.5 list-decimal list-inside text-white/90">
+                      {it.items.map((x, j) => (
+                        <li key={j}>{x}</li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {slides.length > 1 && (
           <>
             <button
               type="button"
-              onClick={() => go(-1)}
-              className="absolute left-2 top-1/2 -translate-y-1/2 z-10 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60"
+              onClick={() => ir(actual - 1)}
+              disabled={primera}
+              className="absolute left-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/50 text-white hover:bg-black/70 disabled:opacity-30 disabled:cursor-not-allowed"
               title="Anterior"
               aria-label="Diapositiva anterior"
             >
@@ -830,8 +1325,9 @@ function SlideCarousel({
             </button>
             <button
               type="button"
-              onClick={() => go(1)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-10 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60"
+              onClick={() => ir(actual + 1)}
+              disabled={ultima}
+              className="absolute right-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/50 text-white hover:bg-black/70 disabled:opacity-30 disabled:cursor-not-allowed"
               title="Siguiente"
               aria-label="Siguiente diapositiva"
             >
@@ -840,31 +1336,203 @@ function SlideCarousel({
           </>
         )}
       </div>
+      {imagenDeItem(slide) && (
+        <figure className="m-0">
+          <PieDeImagenTexto pie={slide} className="mt-1.5" />
+        </figure>
+      )}
 
-      {variant === "panel" ? (
-        <div className="mt-2 h-1.5 w-full bg-gray-200 rounded-full overflow-hidden">
+      {/* Progreso: barra + texto (el texto es lo que anuncia el lector). */}
+      <div className="mt-2 flex items-center gap-3">
+        <div aria-hidden className="h-1.5 flex-1 bg-gray-200 rounded-full overflow-hidden">
           <div
-            className="h-full bg-green-500 transition-all"
-            style={{ width: `${((index + 1) / slides.length) * 100}%` }}
+            className="h-full bg-[#0056D2] transition-all duration-500 motion-reduce:transition-none"
+            style={{ width: `${((actual + 1) / slides.length) * 100}%` }}
           />
         </div>
-      ) : (
-        slides.length > 1 && (
-          <div className="mt-2 flex justify-center gap-1.5">
-            {slides.map((_, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setIndex(i)}
-                className={`w-1.5 h-1.5 rounded-full transition-colors ${i === index ? "bg-gray-800" : "bg-gray-300"}`}
-                title={`Ir a la diapositiva ${i + 1}`}
-                aria-label={`Ir a la diapositiva ${i + 1}`}
+        <p id={`${idBase}-progreso`} aria-live="polite" className="text-xs text-gray-600 tabular-nums">
+          Diapositiva {actual + 1} de {slides.length}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function Paneles({ paneles }: { paneles: ContenidoBloqueItemPlataforma[] }) {
+  const [index, setIndex] = useState(0);
+  const idBase = useId();
+  const tabsRef = useRef<(HTMLButtonElement | null)[]>([]);
+  if (!paneles.length) return null;
+  const actual = Math.min(index, paneles.length - 1);
+  const panel = paneles[actual];
+  const img = imagenDeItem(panel);
+  const nombre = (it: ContenidoBloqueItemPlataforma, i: number) => it.titulo?.trim() || `Panel ${i + 1}`;
+
+  function elegir(i: number) {
+    const n = (i + paneles.length) % paneles.length;
+    setIndex(n);
+    tabsRef.current[n]?.focus();
+  }
+
+  return (
+    <div className="not-prose rounded-xl border border-gray-200 bg-white overflow-hidden">
+      {/* Patrón de pestañas WAI-ARIA: flechas, Inicio y Fin mueven el foco;
+          solo la pestaña activa entra en el orden de tabulación. */}
+      <div role="tablist" aria-label="Paneles" className="flex overflow-x-auto border-b border-gray-200 bg-gray-50">
+        {paneles.map((it, i) => {
+          const activa = i === actual;
+          return (
+            <button
+              key={it.id ?? i}
+              ref={(el) => {
+                tabsRef.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${idBase}-tab-${i}`}
+              aria-selected={activa}
+              aria-controls={`${idBase}-panel`}
+              tabIndex={activa ? 0 : -1}
+              onClick={() => setIndex(i)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") { e.preventDefault(); elegir(i + 1); }
+                if (e.key === "ArrowLeft") { e.preventDefault(); elegir(i - 1); }
+                if (e.key === "Home") { e.preventDefault(); elegir(0); }
+                if (e.key === "End") { e.preventDefault(); elegir(paneles.length - 1); }
+              }}
+              className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 -mb-px transition-colors ${
+                activa
+                  ? "border-[#0056D2] text-[#0056D2] bg-white"
+                  : "border-transparent text-gray-600 hover:text-gray-900"
+              }`}
+            >
+              {nombre(it, i)}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        key={actual}
+        role="tabpanel"
+        id={`${idBase}-panel`}
+        aria-labelledby={`${idBase}-tab-${actual}`}
+        className={`p-4 grid gap-4 animate-in fade-in duration-500 motion-reduce:animate-none ${img ? "sm:grid-cols-2" : ""}`}
+      >
+        {img && (
+          <figure className="m-0">
+            <div className="aspect-[4/3] rounded-lg overflow-hidden bg-gray-100">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={img}
+                alt={panel.imagen_descripcion?.trim() || panel.titulo || ""}
+                className="w-full h-full object-contain"
               />
-            ))}
-          </div>
-        )
-      )}
+            </div>
+            <PieDeImagenTexto pie={panel} className="mt-1.5" />
+          </figure>
+        )}
+        <div className="min-w-0 text-gray-800">
+          <h4 className="text-base font-bold text-gray-900">{nombre(panel, actual)}</h4>
+          {panel.texto && <p className="mt-1 text-sm leading-relaxed">{panel.texto}</p>}
+          {!!panel.items?.length && (
+            <ul className="mt-2 text-sm space-y-1 list-disc pl-5">
+              {panel.items.map((x, j) => (
+                <li key={j}>{x}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
     </div>
+  );
+}
+
+// Cara de una tarjeta: imagen de fondo atenuada y el texto encima.
+function CaraDeTarjeta({
+  imagen,
+  alt,
+  children,
+  className = "",
+}: {
+  imagen: string;
+  alt: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      // 4:3 (R14), igual en el frente y el reverso de la tarjeta.
+      className={`rounded-xl overflow-hidden bg-gray-900 aspect-[4/3] flex items-center justify-center text-center p-3 ${className}`}
+    >
+      {imagen && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={imagen} alt={alt} className="absolute inset-0 w-full h-full object-cover opacity-50" />
+      )}
+      <div className="relative z-10">{children}</div>
+    </div>
+  );
+}
+
+// Tarjeta con segunda imagen (R07): se voltea con clic, Enter o Espacio.
+// Frente = imagen + título; reverso = segunda imagen + texto. La cara oculta
+// queda fuera del árbol accesible (aria-hidden) y el pie mostrado es el de la
+// imagen visible.
+function TarjetaGiratoria({ card }: { card: ContenidoBloqueItemPlataforma }) {
+  const [volteada, setVolteada] = useState(false);
+  const frente = card.imagen_url || card.imagen_archivo || "";
+  const reverso = card.imagen_reverso_url || card.imagen_reverso_archivo || "";
+  const pieReverso = {
+    imagen_descripcion: card.imagen_reverso_descripcion,
+    imagen_fuente: card.imagen_reverso_fuente,
+    imagen_fecha: card.imagen_reverso_fecha,
+  };
+  const pista = (texto: string) => (
+    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-1 rounded-full bg-black/50 px-1.5 py-0.5 text-[10px] font-medium text-white">
+      <RefreshCw aria-hidden="true" className="w-3 h-3" />
+      {texto}
+    </span>
+  );
+  return (
+    <figure className="m-0">
+      <button
+        type="button"
+        aria-pressed={volteada}
+        onClick={() => setVolteada((v) => !v)}
+        className="block w-full rounded-xl [perspective:800px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0056D2]"
+      >
+        <div
+          className={`relative transition-transform duration-500 motion-reduce:transition-none [transform-style:preserve-3d] ${
+            volteada ? "[transform:rotateY(180deg)]" : ""
+          }`}
+        >
+          <div aria-hidden={volteada} className="relative [backface-visibility:hidden]">
+            <CaraDeTarjeta imagen={frente} alt={card.imagen_descripcion?.trim() || card.titulo || ""}>
+              <p className="text-white font-bold text-sm">{card.titulo}</p>
+            </CaraDeTarjeta>
+            {pista("Voltear")}
+          </div>
+          <div
+            aria-hidden={!volteada}
+            className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)]"
+          >
+            <CaraDeTarjeta
+              imagen={reverso}
+              alt={card.imagen_reverso_descripcion?.trim() || ""}
+              className="h-full"
+            >
+              {card.texto ? (
+                <p className="text-white text-xs">{card.texto}</p>
+              ) : (
+                <p className="text-white font-bold text-sm">{card.titulo}</p>
+              )}
+            </CaraDeTarjeta>
+            {pista("Volver")}
+          </div>
+        </div>
+      </button>
+      <PieDeImagenTexto pie={volteada ? pieReverso : frente ? card : null} className="mt-1" />
+    </figure>
   );
 }
 
@@ -872,53 +1540,87 @@ function TarjetasBloque({ tarjetas }: { tarjetas: ContenidoBloqueItemPlataforma[
   if (!tarjetas.length) return null;
   return (
     <div className="not-prose grid grid-cols-2 sm:grid-cols-3 gap-3">
-      {tarjetas.map((card, i) => (
-        <div
-          key={i}
-          className="relative rounded-xl overflow-hidden bg-gray-900 min-h-[120px] flex items-center justify-center text-center p-3"
-        >
-          {(card.imagen_url || card.imagen_archivo) && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={card.imagen_url || card.imagen_archivo || ""}
-              alt={card.titulo ?? ""}
-              className="absolute inset-0 w-full h-full object-cover opacity-50"
-            />
-          )}
-          <div className="relative z-10">
-            <p className="text-white font-bold text-sm">{card.titulo}</p>
-            {card.texto && <p className="text-white/90 text-xs mt-1">{card.texto}</p>}
-          </div>
-        </div>
-      ))}
+      {tarjetas.map((card, i) =>
+        card.imagen_reverso_url || card.imagen_reverso_archivo ? (
+          <TarjetaGiratoria key={i} card={card} />
+        ) : (
+          <figure key={i} className="m-0">
+            <CaraDeTarjeta
+              imagen={card.imagen_url || card.imagen_archivo || ""}
+              alt={card.imagen_descripcion?.trim() || card.titulo || ""}
+              className="relative"
+            >
+              <p className="text-white font-bold text-sm">{card.titulo}</p>
+              {card.texto && <p className="text-white/90 text-xs mt-1">{card.texto}</p>}
+            </CaraDeTarjeta>
+            {(card.imagen_url || card.imagen_archivo) && (
+              <PieDeImagenTexto pie={card} className="mt-1" />
+            )}
+          </figure>
+        ),
+      )}
     </div>
   );
 }
 
-export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, modoEdicion }: Props) {
+export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, modoEdicion, onResponderQuiz }: Props) {
   const tipo = normalizeTipo(bloque.tipo_codigo);
   const variante = bloque.variante?.toLowerCase();
 
+  if (tipo === "verdadero-falso") {
+    return (
+      <VerdaderoFalsoBloque
+        bloque={bloque}
+        modoEdicion={modoEdicion}
+        vacioPlaceholder={vacioPlaceholder}
+        onResponder={onResponderQuiz}
+      />
+    );
+  }
+
   if (tipo === "video" || tipo === "texto-video") {
+    // "Texto con video" (R11) lleva además su texto enriquecido, con el mismo
+    // formato que el resto de bloques (párrafos, negritas, enlaces,
+    // alineación); "Video" sigue siendo solo el video.
+    const conTexto = tipo === "texto-video";
+    const tieneVideo = !!(bloque.video_url || bloque.video_stream_url);
     if (modoEdicion) {
       return (
         <div className="my-5 space-y-2">
-          {(bloque.video_url || bloque.video_stream_url) && (
+          {tieneVideo && (
             <VideoBloque url={bloque.video_url} streamUrl={bloque.video_stream_url} onEnded={onVideoEnd} />
           )}
           <VideoEdicion
             url={bloque.video_url}
             onVideoChange={(v) => modoEdicion.onVideoChange?.(v)}
           />
+          {conTexto && (
+            <RichTextEditable
+              value={bloque.texto ?? ""}
+              onChange={(v) => modoEdicion.onTextoChange?.(v)}
+              variante="prosa"
+              placeholder="Escribe un texto para acompañar el video…"
+              className="text-sm text-gray-700 leading-relaxed"
+            />
+          )}
         </div>
       );
     }
-    if (vacioPlaceholder && !bloque.video_url && !bloque.video_stream_url) {
-      return <EstadoVacio mensaje="Este bloque no tiene video todavía." />;
+    const texto = conTexto && bloque.texto ? sanitizeRichText(bloque.texto) : "";
+    if (!tieneVideo && !texto) {
+      return vacioPlaceholder ? <EstadoVacio mensaje="Este bloque no tiene video todavía." /> : null;
     }
     return (
       <div className="my-5">
-        <VideoBloque url={bloque.video_url} streamUrl={bloque.video_stream_url} onEnded={onVideoEnd} />
+        {tieneVideo && (
+          <VideoBloque url={bloque.video_url} streamUrl={bloque.video_stream_url} onEnded={onVideoEnd} />
+        )}
+        {texto && (
+          <div
+            className={`text-sm text-gray-700 leading-relaxed [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline ${tieneVideo ? "mt-3" : ""}`}
+            dangerouslySetInnerHTML={{ __html: texto }}
+          />
+        )}
       </div>
     );
   }
@@ -1056,8 +1758,19 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
     }
     return (
       <div
-        className={`my-4 border rounded-xl p-4 text-sm [&_p]:my-0 ${styles[variante ?? "info"] ?? styles.info}`}
+        className={`my-4 border rounded-xl p-4 text-sm [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline ${styles[variante ?? "info"] ?? styles.info}`}
         dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
+      />
+    );
+  }
+
+  if (tipo === "solo-imagen") {
+    return (
+      <SoloImagenBloque
+        url={bloque.imagen_url || bloque.imagen_archivo}
+        pie={bloque}
+        vacioPlaceholder={vacioPlaceholder}
+        modoEdicion={modoEdicion}
       />
     );
   }
@@ -1065,12 +1778,14 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
   if (tipo === "texto-imagen" || tipo === "texto-elemento-dinamico") {
     return (
       <ImagenBloque
+        tipoCodigo={tipo}
         url={bloque.imagen_url || bloque.imagen_archivo}
         texto={bloque.texto}
         items={bloque.items as string[] | null}
         dinamico={variante === "dinamico"}
         vacioPlaceholder={vacioPlaceholder}
         modoEdicion={modoEdicion}
+        pie={bloque}
       />
     );
   }
@@ -1084,16 +1799,15 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
       <div className="my-5">
         {bloque.texto && (
           <div
-            className="text-sm text-gray-700 leading-relaxed [&_p]:my-0"
+            className="text-sm text-gray-700 leading-relaxed [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline"
             dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
           />
         )}
         {!!slides.length && (
           <div className={bloque.texto ? "mt-2" : ""}>
-            <SlideCarousel
-              slides={slides}
-              variant={tipo === "texto-paneles" || tipo === "texto-presentacion-paneles" ? "panel" : "presentacion"}
-            />
+            {/* El bloque combinado "Texto con presentación y paneles" se
+                muestra como presentación (sus ítems son diapositivas, 16:9). */}
+            {tipo === "texto-paneles" ? <Paneles paneles={slides} /> : <Presentacion slides={slides} />}
           </div>
         )}
       </div>
@@ -1109,7 +1823,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
       <div className="my-5">
         {bloque.texto && (
           <div
-            className="text-sm text-gray-700 leading-relaxed [&_p]:my-0"
+            className="text-sm text-gray-700 leading-relaxed [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline"
             dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
           />
         )}
@@ -1304,7 +2018,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
   if (variante === "h1" || variante === "titulo") {
     return (
       <div
-        className="text-xl font-semibold text-gray-900 my-5 [&_p]:my-0"
+        className="text-xl font-semibold text-gray-900 my-5 [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline"
         dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
       />
     );
@@ -1312,7 +2026,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
   if (variante === "h2" || variante === "subtitulo") {
     return (
       <div
-        className="text-lg font-semibold text-gray-800 my-4 [&_p]:my-0"
+        className="text-lg font-semibold text-gray-800 my-4 [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline"
         dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
       />
     );
@@ -1320,7 +2034,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
   if (variante === "cita" || variante === "quote") {
     return (
       <blockquote
-        className="border-l-4 border-blue-400 pl-4 my-4 text-gray-600 italic text-sm [&_p]:my-0"
+        className="border-l-4 border-blue-400 pl-4 my-4 text-gray-600 italic text-sm [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline"
         dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
       />
     );
@@ -1328,7 +2042,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
   if (variante === "alerta" || variante === "info") {
     return (
       <div
-        className="my-4 bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800 [&_p]:my-0"
+        className="my-4 bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800 [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline"
         dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
       />
     );
@@ -1336,7 +2050,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
 
   return (
     <div
-      className="my-3 text-gray-700 text-sm leading-relaxed [&_p]:my-0"
+      className="my-3 text-gray-700 text-sm leading-relaxed [&_p]:my-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:underline"
       dangerouslySetInnerHTML={{ __html: sanitizeRichText(bloque.texto) }}
     />
   );

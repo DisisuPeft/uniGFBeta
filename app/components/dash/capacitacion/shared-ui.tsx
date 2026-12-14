@@ -1,6 +1,8 @@
 "use client";
 
+import { cloneElement, isValidElement, useId } from "react";
 import { Plus } from "lucide-react";
+import Swal from "sweetalert2";
 import {
   TipoBloque,
   TipoTema,
@@ -35,12 +37,22 @@ export function Field({
   required?: boolean;
   children: React.ReactNode;
 }) {
+  // Asocia la etiqueta con su control (input/select/textarea) para que los
+  // lectores de pantalla anuncien el campo por su nombre y un clic en la
+  // etiqueta lo enfoque. Otros hijos (p.ej. el editor enriquecido) se dejan
+  // tal cual: no son controles etiquetables.
+  const autoId = useId();
+  const esControl =
+    isValidElement<{ id?: string }>(children) &&
+    typeof children.type === "string" &&
+    ["input", "select", "textarea"].includes(children.type);
+  const id = esControl ? (children.props.id ?? autoId) : undefined;
   return (
     <div>
-      <label className="text-xs font-medium text-gray-600 mb-1 block">
+      <label htmlFor={id} className="text-xs font-medium text-gray-600 mb-1 block">
         {label} {required && <span className="text-red-500">*</span>}
       </label>
-      {children}
+      {esControl ? cloneElement(children, { id }) : children}
     </div>
   );
 }
@@ -81,7 +93,7 @@ export function IconBtn({
       type="button"
       onClick={onClick}
       title={title}
-      className={`p-1.5 rounded-lg transition-colors ${danger ? "hover:bg-red-50 text-gray-400 hover:text-red-500" : "hover:bg-gray-100 text-gray-400 hover:text-gray-600"}`}
+      className={`p-1.5 rounded-lg transition-colors ${danger ? "hover:bg-red-50 text-gray-500 hover:text-red-500" : "hover:bg-gray-100 text-gray-500 hover:text-gray-600"}`}
     >
       {children}
     </button>
@@ -104,15 +116,39 @@ export function AddBtn({ onClick, label }: { onClick: () => void; label: string 
 // Reordenamiento par-a-par genérico (módulos, temas, preguntas, opciones) —
 // los bloques y sus ítems usan los endpoints de reordenamiento en lote en su
 // lugar (ver bloques/bloques-section.tsx).
+//
+// Son tres PATCH (con un orden temporal para no chocar con la restricción
+// única de orden). Si alguno falla, se intenta deshacer lo ya aplicado para
+// no dejar un elemento con el orden temporal (+1000), y se avisa al usuario.
+// Nunca rechaza: devuelve false si no se pudo reordenar.
 export async function swapOrden<T extends { id: number; orden: number }>(
   a: T,
   b: T,
   updateFn: (arg: { id: number; body: { orden: number } }) => {
     unwrap: () => Promise<unknown>;
   },
-) {
+): Promise<boolean> {
   const temp = Math.max(a.orden, b.orden) + 1000;
-  await updateFn({ id: a.id, body: { orden: temp } }).unwrap();
-  await updateFn({ id: b.id, body: { orden: a.orden } }).unwrap();
-  await updateFn({ id: a.id, body: { orden: b.orden } }).unwrap();
+  const pasos = [
+    { id: a.id, orden: temp, previo: a.orden },
+    { id: b.id, orden: a.orden, previo: b.orden },
+    { id: a.id, orden: b.orden, previo: temp },
+  ];
+  let hechos = 0;
+  try {
+    for (const p of pasos) {
+      await updateFn({ id: p.id, body: { orden: p.orden } }).unwrap();
+      hechos++;
+    }
+    return true;
+  } catch {
+    // Deshace en orden inverso; a vuelve siempre a su orden original.
+    const deshacer = pasos.slice(0, hechos).reverse();
+    for (const p of deshacer) {
+      const orden = p.id === a.id ? a.orden : p.previo;
+      await updateFn({ id: p.id, body: { orden } }).unwrap().catch(() => {});
+    }
+    Swal.fire({ icon: "error", title: "Error", text: "No se pudo cambiar el orden. Intenta de nuevo." });
+    return false;
+  }
 }

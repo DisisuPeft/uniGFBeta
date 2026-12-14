@@ -6,7 +6,9 @@ interface Children {
   children: React.ReactNode;
 }
 export default function Layout({ children }: Children) {
-  const allowedRoles = ["Colaborador", "Guest"];
+  // Administrador incluido: revisa la maquetación de los programas desde aquí
+  // (reporte dic 2026, R12). Sin él, un admin que no es superusuario recibía 403.
+  const allowedRoles = ["Colaborador", "Guest", "Administrador"];
   return (
     <RequireAuth allowedRoles={allowedRoles}>
       <div className="h-screen bg-white flex flex-col">

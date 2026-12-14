@@ -7,7 +7,7 @@ import {
   useInscribirseACursoMutation,
 } from "@/redux/features/capacitacion/plataformaApiSlice";
 import { Clock, Search, Play, CheckCircle } from "lucide-react";
-import { resolveCursoImagen } from "./curso-helpers";
+import { inscribirConAviso, resolveCursoImagen } from "./curso-helpers";
 
 export default function ExplorarDash() {
   const router = useRouter();
@@ -23,12 +23,11 @@ export default function ExplorarDash() {
   );
 
   async function handleInscribirse(cursoId: number) {
-    try {
-      await inscribirse({ curso: cursoId }).unwrap();
-    } catch {
-      // 400 = ya inscrito — navegar igual
+    // Solo navega si quedó inscrito (o ya lo estaba); cualquier otro 400 —
+    // p.ej. "No hay un periodo abierto" — se avisa en vez de ignorarse.
+    if ((await inscribirConAviso(inscribirse, cursoId)) !== "error") {
+      router.push(`/plataforma/curso/${cursoId}`);
     }
-    router.push(`/plataforma/curso/${cursoId}`);
   }
 
   return (

@@ -1,15 +1,22 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useRetrieveUserQuery } from "@/redux/features/auth/authApiSlice";
 import Logout from "@/app/utils/auth/logout";
-import { User, Settings } from "lucide-react";
+import { User, Settings, HelpCircle } from "lucide-react";
 
 export function UserMenu() {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const botonRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
   const { data: user } = useRetrieveUserQuery();
+  // Perfil y ayuda (R18/R19) existen en las dos áreas: /plataforma solo
+  // admite Colaborador/Guest/Administrador y /dashboard a Vendedor/Tutor.
+  const pathname = usePathname() ?? "";
+  const area = pathname.startsWith("/dashboard") ? "/dashboard" : "/plataforma";
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -17,9 +24,19 @@ export function UserMenu() {
         setIsOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        botonRef.current?.focus();
+      }
+    }
     if (isOpen) {
       document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
+      return () => {
+        document.removeEventListener("mousedown", handleClickOutside);
+        document.removeEventListener("keydown", handleKeyDown);
+      };
     }
   }, [isOpen]);
 
@@ -43,6 +60,11 @@ export function UserMenu() {
     <div className="relative" ref={menuRef}>
       {/* Avatar button */}
       <button
+        ref={botonRef}
+        type="button"
+        aria-label="Menú de usuario"
+        aria-expanded={isOpen}
+        aria-controls={menuId}
         onClick={() => setIsOpen(!isOpen)}
         className="w-8 h-8 rounded-full bg-[#1c2634] flex items-center justify-center text-white text-xs font-bold hover:bg-[#1c2634]/90 transition-colors focus:outline-none focus:ring-2 focus:ring-[#1c2634]/20 focus:ring-offset-2"
       >
@@ -51,7 +73,13 @@ export function UserMenu() {
 
       {/* Dropdown menu */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-50">
+        // fixed, no absolute: la barra superior tiene overflow-hidden (para
+        // que el logo no la desborde) y recortaba el menú absoluto.
+        <nav
+          id={menuId}
+          aria-label="Opciones de la cuenta"
+          className="fixed right-2 sm:right-4 top-14 mt-1 w-56 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-50"
+        >
           {/* User info */}
           <div className="px-4 py-3 border-b border-gray-100">
             <p className="text-sm font-semibold text-[#1c2634] truncate">
@@ -65,12 +93,21 @@ export function UserMenu() {
           {/* Menu items */}
           <div className="py-1">
             <Link
-              href="#"
+              href={`${area}/perfil`}
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-3 px-4 py-2 text-sm text-[#333333]/70 hover:bg-[#1c2634]/5 hover:text-[#1c2634] transition-colors"
             >
               <User className="w-4 h-4 text-[#1c2634]/30" />
               Ver perfil
+            </Link>
+
+            <Link
+              href={`${area}/ayuda`}
+              onClick={() => setIsOpen(false)}
+              className="flex items-center gap-3 px-4 py-2 text-sm text-[#333333]/70 hover:bg-[#1c2634]/5 hover:text-[#1c2634] transition-colors"
+            >
+              <HelpCircle className="w-4 h-4 text-[#1c2634]/30" />
+              Ayuda
             </Link>
 
             <Link
@@ -86,7 +123,7 @@ export function UserMenu() {
           <div className="border-t border-gray-100 my-1" />
 
           <Logout />
-        </div>
+        </nav>
       )}
     </div>
   );

@@ -129,7 +129,7 @@ export default function CapacitacionSidebar({
         {/* Título de Sección — se oculta colapsado, no cabe sin la etiqueta */}
         {!isCollapsed && (
           <div className="px-7 mb-2 flex items-center gap-2">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
               Capacitación
             </span>
           </div>

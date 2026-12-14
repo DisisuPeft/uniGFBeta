@@ -27,7 +27,7 @@ import {
   useMarcarCursoCompletadoMutation,
   useGetMisProgresosQuery,
 } from "@/redux/features/capacitacion/plataformaApiSlice";
-import { resolveInscripcionActual } from "./curso-helpers";
+import { inscribirConAviso, resolveInscripcionActual, useEsAdmin } from "./curso-helpers";
 
 // ── Sub-components ────────────────────────────────────────────────
 
@@ -101,29 +101,34 @@ function ModuloContent({
                   <span
                     className={`text-xs font-bold ${
                       tema.tipo_nombre?.toLowerCase() === "teórico" || tema.tipo_nombre?.toLowerCase() === "teorico"
-                        ? "text-blue-500"
-                        : "text-[#10b981]"
+                        ? "text-blue-700"
+                        : "text-emerald-700"
                     }`}
                   >
                     {tema.tipo_nombre || "Práctico"}
                   </span>
-                  <span className="text-xs font-medium text-slate-400 w-12 text-right">
+                  <span className="text-xs font-medium text-slate-500 w-12 text-right">
                     {tema.duracion_estimada || "15 min"}
                   </span>
                   <ChevronRight className="w-4 h-4 text-slate-300" />
                 </div>
               </Link>
             ) : (
-              <div className="flex items-center gap-4 px-4 py-3 opacity-50 cursor-not-allowed">
+              <div
+                aria-disabled="true"
+                title="Inscríbete al curso para abrir este contenido"
+                className="flex items-center gap-4 px-4 py-3 opacity-50 cursor-not-allowed"
+              >
                 <span className="flex-shrink-0">
-                  <Circle className="w-5 h-5 text-slate-300" />
+                  <Lock className="w-5 h-5 text-slate-400" aria-hidden="true" />
                 </span>
                 <span className="flex-1 text-[15px] font-medium text-slate-600">{tema.titulo}</span>
+                <span className="sr-only">(bloqueado: inscríbete al curso para abrirlo)</span>
                 <div className="flex items-center gap-6">
-                  <span className="text-xs font-bold text-slate-400">
+                  <span className="text-xs font-bold text-slate-500">
                     {tema.tipo_nombre || "Práctico"}
                   </span>
-                  <span className="text-xs font-medium text-slate-400 w-12 text-right">
+                  <span className="text-xs font-medium text-slate-500 w-12 text-right">
                     {tema.duracion_estimada || "15 min"}
                   </span>
                   <ChevronRight className="w-4 h-4 text-slate-300" />
@@ -147,20 +152,25 @@ function ModuloContent({
                 {ev.titulo}
               </span>
               <div className="flex items-center gap-6">
-                <span className="text-xs font-bold text-amber-500">Evaluación</span>
-                <span className="text-xs font-medium text-slate-400 w-12 text-right">30 min</span>
+                <span className="text-xs font-bold text-amber-700">Evaluación</span>
+                <span className="text-xs font-medium text-slate-500 w-12 text-right">30 min</span>
                 <ChevronRight className="w-4 h-4 text-slate-300" />
               </div>
             </Link>
           ) : (
-            <div className="flex items-center gap-4 px-4 py-3 opacity-50 cursor-not-allowed">
+            <div
+              aria-disabled="true"
+              title="Inscríbete al curso para abrir este contenido"
+              className="flex items-center gap-4 px-4 py-3 opacity-50 cursor-not-allowed"
+            >
+              <span className="sr-only">(bloqueado: inscríbete al curso para abrirlo)</span>
               <span className="w-5 h-5 rounded-full border-2 border-amber-200 bg-amber-50 flex items-center justify-center flex-shrink-0 text-[10px] font-bold text-amber-400">
                 E
               </span>
               <span className="flex-1 text-[15px] font-medium text-amber-600">{ev.titulo}</span>
               <div className="flex items-center gap-6">
-                <span className="text-xs font-bold text-slate-400">Evaluación</span>
-                <span className="text-xs font-medium text-slate-400 w-12 text-right">30 min</span>
+                <span className="text-xs font-bold text-slate-500">Evaluación</span>
+                <span className="text-xs font-medium text-slate-500 w-12 text-right">30 min</span>
                 <ChevronRight className="w-4 h-4 text-slate-300" />
               </div>
             </div>
@@ -198,6 +208,8 @@ function ModuloCard({
     <div className="bg-white border border-slate-100 rounded-2xl overflow-hidden mb-3">
       <button
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={`modulo-${modulo.id}-contenido`}
         className="w-full flex items-center justify-between gap-4 px-6 py-5 hover:bg-slate-50/60 transition-colors text-left"
       >
         <div className="flex items-center gap-4 flex-1">
@@ -208,7 +220,7 @@ function ModuloCard({
             <p className="text-[16px] font-bold text-gray-900 truncate">
               {modulo.titulo}
             </p>
-            <p className="text-[13px] text-slate-400 mt-0.5">
+            <p className="text-[13px] text-slate-500 mt-0.5">
               {modulo.descripcion || "Módulo de formación"}
             </p>
           </div>
@@ -242,7 +254,7 @@ function ModuloCard({
       </button>
 
       {open && (
-        <div className="px-6 pb-5">
+        <div id={`modulo-${modulo.id}-contenido`} className="px-6 pb-5">
           <ModuloContent
             moduloId={modulo.id}
             cursoId={cursoId}
@@ -266,6 +278,7 @@ export default function CursoOverviewClient({ cursoId }: { cursoId: number }) {
   const { data: progresosData } = useGetMisProgresosQuery();
   const [inscribirse, { isLoading: inscribiendo }] = useInscribirseACursoMutation();
   const [marcarCompletado] = useMarcarCursoCompletadoMutation();
+  const esAdmin = useEsAdmin();
 
   const modulos = modulosData ?? [];
   const evalsFinales = evalsData ?? [];
@@ -412,7 +425,7 @@ export default function CursoOverviewClient({ cursoId }: { cursoId: number }) {
                   <span className="text-[15px] font-extrabold text-[#111827]">
                     {progreso.porcentaje}% completado
                   </span>
-                  <span className="text-[13px] font-medium text-slate-400">
+                  <span className="text-[13px] font-medium text-slate-500">
                     {progreso.completados}/{progreso.total} temas
                   </span>
                 </div>
@@ -441,9 +454,19 @@ export default function CursoOverviewClient({ cursoId }: { cursoId: number }) {
                 <Play className="w-4 h-4 fill-current" />
                 Continuar curso
               </button>
+            ) : esAdmin ? (
+              <button
+                onClick={handleContinuar}
+                disabled={!primerTemaId}
+                title="Abrir el curso sin inscribirse, para revisar su maquetación"
+                className="inline-flex items-center gap-2 px-6 py-3 bg-[#0056D2] hover:bg-[#0047b3] text-white text-[15px] font-bold rounded-xl shadow-[0_4px_12px_rgba(0,86,210,0.2)] disabled:opacity-60 transition-all duration-200"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                Revisar curso
+              </button>
             ) : (
               <button
-                onClick={() => inscribirse({ curso: cursoId })}
+                onClick={() => inscribirConAviso(inscribirse, cursoId)}
                 disabled={inscribiendo}
                 className="inline-flex items-center gap-2 px-6 py-3 bg-[#0056D2] hover:bg-[#0047b3] text-white text-[15px] font-bold rounded-xl shadow-[0_4px_12px_rgba(0,86,210,0.2)] disabled:opacity-60 transition-all duration-200"
               >
@@ -473,7 +496,8 @@ export default function CursoOverviewClient({ cursoId }: { cursoId: number }) {
               index={i}
               cursoId={cursoId}
               temasCompletados={temasCompletados}
-              inscrito={curso.inscrito}
+              /* Un admin navega los temas sin inscribirse (revisión de maquetación). */
+              inscrito={curso.inscrito || esAdmin}
             />
           ))}
 
@@ -487,7 +511,7 @@ export default function CursoOverviewClient({ cursoId }: { cursoId: number }) {
                   <p className="text-sm font-bold text-gray-900">
                     Evaluación final
                   </p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-500 mt-0.5">
                     {evalsFinales.length} evaluación
                     {evalsFinales.length !== 1 ? "es" : ""}
                   </p>

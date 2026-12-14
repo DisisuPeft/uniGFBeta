@@ -15,11 +15,12 @@ export default function Nav() {
         const isActive = p.path === pathname;
         return (
           <Link
+            key={p.id}
             href={p.path}
             className={`${
               isActive
                 ? "border-b border-sky-500 text-sky-500"
-                : "boder-b border-gray-500"
+                : "border-b border-gray-500"
             } text-gray-700 transition mb-2`}
           >
             {p.nombre}

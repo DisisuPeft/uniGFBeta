@@ -14,7 +14,20 @@ import { ContenidoBloque, BloqueForm } from "@/redux/features/types/capacitacion
 import { TipoBloque } from "@/redux/features/types/catalagos/cat";
 import BloqueRenderer from "@/app/components/plataforma/bloque-renderer";
 import { IconBtn } from "../shared-ui";
-import { normalizeTipo, esEdicionEnLienzo, bloqueIcon, useFilePreviewUrl } from "./bloque-utils";
+import {
+  normalizeTipo,
+  esEdicionEnLienzo,
+  bloqueIcon,
+  useFilePreviewUrl,
+  pieDe,
+  faltaPieDeImagen,
+  appendPieDeImagen,
+  mensajeDeError,
+  MENSAJE_PIE_FALTANTE,
+  camposVerdaderoFalso,
+  faltaRespuestaCorrecta,
+  MENSAJE_RESPUESTA_FALTANTE,
+} from "./bloque-utils";
 import { toBloqueContenido, buildPreviewBloque, fileFieldFor } from "./bloques-section";
 
 // Ícono + nombre del tipo de bloque, para la cabecera de la tarjeta (colapsada
@@ -25,7 +38,7 @@ import { toBloqueContenido, buildPreviewBloque, fileFieldFor } from "./bloques-s
 function TipoBadge({ tipoCodigo, tipoNombre }: { tipoCodigo: string; tipoNombre: string }) {
   return (
     <>
-      {createElement(bloqueIcon(tipoCodigo), { className: "w-3.5 h-3.5 text-gray-400 flex-shrink-0" })}
+      {createElement(bloqueIcon(tipoCodigo), { className: "w-3.5 h-3.5 text-gray-500 flex-shrink-0" })}
       <span className="text-[11px] font-medium text-gray-500 truncate">{tipoNombre}</span>
     </>
   );
@@ -85,11 +98,29 @@ export function LienzoBloqueCard({
     filas: bloque.filas ?? [],
     video_url: bloque.video_url ?? "",
     embed_url: bloque.embed_url ?? "",
+    ...pieDe(bloque),
+    ...camposVerdaderoFalso(bloque),
   });
   const [file, setFile] = useState<File | null>(null);
   const filePreviewUrl = useFilePreviewUrl(file);
+  const esImagen = fileFieldFor(tipoCodigo) === "imagen_archivo";
+  // form.imagen_url solo existe cuando el usuario tocó la imagen (ver arriba).
+  const tieneImagen =
+    esImagen &&
+    (!!file ||
+      (form.imagen_url !== undefined
+        ? !!form.imagen_url
+        : !!(bloque.imagen_url || bloque.imagen_archivo)));
 
   async function handleSave(): Promise<boolean> {
+    if (faltaRespuestaCorrecta(tipoCodigo, form)) {
+      Swal.fire({ icon: "warning", title: "Falta la respuesta correcta", text: MENSAJE_RESPUESTA_FALTANTE });
+      return false;
+    }
+    if (faltaPieDeImagen(tieneImagen, form)) {
+      Swal.fire({ icon: "warning", title: "Falta el pie de imagen", text: MENSAJE_PIE_FALTANTE });
+      return false;
+    }
     try {
       let body: Partial<BloqueForm> | FormData = form;
       if (file) {
@@ -97,20 +128,25 @@ export function LienzoBloqueCard({
         if (form.texto) fd.append("texto", form.texto);
         if (form.variante) fd.append("variante", form.variante);
         fd.append(fileFieldFor(tipoCodigo), file);
+        if (esImagen) appendPieDeImagen(fd, form);
         body = fd;
       }
       await updateBloque({ id: bloque.id, body }).unwrap();
       setFile(null);
       onSaved();
       return true;
-    } catch {
-      Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "Error", text: mensajeDeError(err, "No se pudo guardar.") });
       return false;
     }
   }
 
   async function handleSaveAndClose() {
-    if (await handleSave()) onSelect();
+    if (!(await handleSave())) return;
+    // Ya se guardó: se retira el guardado registrado para que al cerrar
+    // (onSelect → trySelect) el orquestador no vuelva a enviar el mismo PATCH.
+    registerSave(null);
+    onSelect();
   }
 
   // Mientras este bloque está abierto y es editable en lienzo, el
@@ -129,6 +165,7 @@ export function LienzoBloqueCard({
       icon: "warning",
       title: "¿Eliminar bloque?",
       showCancelButton: true,
+      cancelButtonText: "Cancelar",
       confirmButtonText: "Sí",
       confirmButtonColor: "#dc2626",
     });
@@ -224,7 +261,7 @@ export function LienzoBloqueCard({
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
           {tipoCodigo === "texto-elemento-dinamico" && (
-            <label className="flex items-center gap-1 text-[11px] text-gray-400">
+            <label className="flex items-center gap-1 text-[11px] text-gray-500">
               Modo de imagen:
               <select
                 value={form.variante ?? ""}
@@ -265,7 +302,7 @@ export function LienzoBloqueCard({
             de la spec, indicador de selección/edición (plan §0) */}
         <div className="[&_[contenteditable]:focus]:outline [&_[contenteditable]:focus]:outline-dashed [&_[contenteditable]:focus]:outline-[#0056D2]/50 [&_[contenteditable]:focus]:rounded">
           <BloqueRenderer
-            bloque={buildPreviewBloque(bloque, { ...form, imagen_url: filePreviewUrl ?? form.imagen_url }, null)}
+            bloque={buildPreviewBloque(bloque, { ...form, imagen_url: filePreviewUrl ?? form.imagen_url }, null, fileFieldFor(tipoCodigo) === "video_archivo" ? filePreviewUrl : null)}
             vacioPlaceholder
             modoEdicion={{
               onTextoChange: (texto) => setForm((f) => ({ ...f, texto })),
@@ -289,6 +326,9 @@ export function LienzoBloqueCard({
               onFilasChange: (filas) => setForm((f) => ({ ...f, filas })),
               onVarianteChange: (variante) => setForm((f) => ({ ...f, variante })),
               onEmbedUrlChange: (embed_url) => setForm((f) => ({ ...f, embed_url })),
+              onPieChange: (pie) => setForm((f) => ({ ...f, ...pie })),
+              onRespuestaVerdaderoChange: (respuesta_verdadero) => setForm((f) => ({ ...f, respuesta_verdadero })),
+              onExplicacionChange: (explicacion) => setForm((f) => ({ ...f, explicacion })),
             }}
           />
         </div>
@@ -331,6 +371,8 @@ export function DraftBloqueCard({
     video_url: "",
     imagen_url: "",
     embed_url: "",
+    ...pieDe(null),
+    ...camposVerdaderoFalso({ tipo_codigo: tipo.codigo }),
   });
   const [file, setFile] = useState<File | null>(null);
   const filePreviewUrl = useFilePreviewUrl(file);
@@ -354,6 +396,7 @@ export function DraftBloqueCard({
     imagen_url: null,
     imagen_archivo: null,
     embed_url: "",
+    ...pieDe(null),
     bloque_items: null,
   };
 
@@ -364,9 +407,21 @@ export function DraftBloqueCard({
     !!form.embed_url ||
     (form.items?.length ?? 0) > 0 ||
     (form.filas?.length ?? 0) > 0 ||
+    form.respuesta_verdadero != null ||
+    !!form.explicacion ||
     !!file;
+  const esImagen = fileFieldFor(tipoCodigo) === "imagen_archivo";
+  const tieneImagen = esImagen && (!!file || !!form.imagen_url);
 
   async function handleCreate(): Promise<boolean> {
+    if (faltaRespuestaCorrecta(tipoCodigo, form)) {
+      Swal.fire({ icon: "warning", title: "Falta la respuesta correcta", text: MENSAJE_RESPUESTA_FALTANTE });
+      return false;
+    }
+    if (faltaPieDeImagen(tieneImagen, form)) {
+      Swal.fire({ icon: "warning", title: "Falta el pie de imagen", text: MENSAJE_PIE_FALTANTE });
+      return false;
+    }
     try {
       let body: BloqueForm | FormData = {
         tema: temaId,
@@ -379,6 +434,8 @@ export function DraftBloqueCard({
         video_url: form.video_url,
         imagen_url: form.imagen_url,
         embed_url: form.embed_url,
+        ...pieDe(form),
+        ...camposVerdaderoFalso({ tipo_codigo: tipoCodigo, ...form }),
       };
       if (file) {
         const fd = new FormData();
@@ -388,13 +445,14 @@ export function DraftBloqueCard({
         if (form.texto) fd.append("texto", form.texto);
         if (form.variante) fd.append("variante", form.variante);
         fd.append(fileFieldFor(tipoCodigo), file);
+        if (esImagen) appendPieDeImagen(fd, form);
         body = fd;
       }
       const created = await createBloque(body).unwrap();
       onCreated(created);
       return true;
-    } catch {
-      Swal.fire({ icon: "error", title: "Error", text: "No se pudo crear el bloque." });
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "Error", text: mensajeDeError(err, "No se pudo crear el bloque.") });
       return false;
     }
   }
@@ -424,6 +482,7 @@ export function DraftBloqueCard({
         title: "¿Descartar este bloque?",
         text: "No se ha guardado — se perderá lo que escribiste.",
         showCancelButton: true,
+        cancelButtonText: "Cancelar",
         confirmButtonText: "Sí, descartar",
         confirmButtonColor: "#dc2626",
       });
@@ -443,7 +502,7 @@ export function DraftBloqueCard({
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
           {tipoCodigo === "texto-elemento-dinamico" && (
-            <label className="flex items-center gap-1 text-[11px] text-gray-400">
+            <label className="flex items-center gap-1 text-[11px] text-gray-500">
               Modo de imagen:
               <select
                 value={form.variante ?? ""}
@@ -479,7 +538,7 @@ export function DraftBloqueCard({
       <div className="p-3">
         <div className="[&_[contenteditable]:focus]:outline [&_[contenteditable]:focus]:outline-dashed [&_[contenteditable]:focus]:outline-[#0056D2]/50 [&_[contenteditable]:focus]:rounded">
           <BloqueRenderer
-            bloque={buildPreviewBloque(draftBloque, { ...form, imagen_url: filePreviewUrl ?? form.imagen_url }, null)}
+            bloque={buildPreviewBloque(draftBloque, { ...form, imagen_url: filePreviewUrl ?? form.imagen_url }, null, fileFieldFor(tipoCodigo) === "video_archivo" ? filePreviewUrl : null)}
             vacioPlaceholder
             modoEdicion={{
               onTextoChange: (texto) => setForm((f) => ({ ...f, texto })),
@@ -503,6 +562,9 @@ export function DraftBloqueCard({
               onFilasChange: (filas) => setForm((f) => ({ ...f, filas })),
               onVarianteChange: (variante) => setForm((f) => ({ ...f, variante })),
               onEmbedUrlChange: (embed_url) => setForm((f) => ({ ...f, embed_url })),
+              onPieChange: (pie) => setForm((f) => ({ ...f, ...pie })),
+              onRespuestaVerdaderoChange: (respuesta_verdadero) => setForm((f) => ({ ...f, respuesta_verdadero })),
+              onExplicacionChange: (explicacion) => setForm((f) => ({ ...f, explicacion })),
             }}
           />
         </div>

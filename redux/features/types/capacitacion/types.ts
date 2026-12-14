@@ -74,6 +74,18 @@ export interface ContenidoBloqueItem {
   // Cuando la imagen del ítem se sube como archivo (en vez de URL externa),
   // el backend la devuelve aquí en lugar de en imagen_url.
   imagen_archivo: string | null;
+  // Pie de imagen: obligatorio (descripción) cuando hay imagen; fuente y
+  // fecha son opcionales. La descripción también sirve como texto alternativo.
+  imagen_descripcion?: string;
+  imagen_fuente?: string;
+  imagen_fecha?: string;
+  // Segunda imagen (reverso) de una tarjeta — R07. Con ella, la tarjeta se
+  // puede voltear: frente = imagen + título; reverso = esta imagen + texto.
+  imagen_reverso_url?: string | null;
+  imagen_reverso_archivo?: string | null;
+  imagen_reverso_descripcion?: string;
+  imagen_reverso_fuente?: string;
+  imagen_reverso_fecha?: string;
   items: string[] | null;
 }
 export interface ContenidoBloqueItemForm {
@@ -82,6 +94,13 @@ export interface ContenidoBloqueItemForm {
   titulo?: string | null;
   texto?: string | null;
   imagen_url?: string | null;
+  imagen_descripcion?: string;
+  imagen_fuente?: string;
+  imagen_fecha?: string;
+  imagen_reverso_url?: string | null;
+  imagen_reverso_descripcion?: string;
+  imagen_reverso_fuente?: string;
+  imagen_reverso_fecha?: string;
   items?: string[] | null;
 }
 
@@ -97,15 +116,27 @@ export interface ContenidoBloque {
   items: string[] | null;
   filas: Record<string, string>[] | null;
   video_url: string | null;
+  // URL reproducible del MP4 subido (null si no hay archivo). Opcional porque
+  // los borradores locales del lienzo todavía no la tienen.
+  video_stream_url?: string | null;
   imagen_url: string | null;
   // Cuando la imagen del bloque se sube como archivo (en vez de URL externa),
   // el backend la devuelve aquí en lugar de en imagen_url — mismo patrón que
   // ContenidoBloqueItem.imagen_archivo arriba.
   imagen_archivo: string | null;
+  // Pie de imagen: obligatorio (descripción) cuando hay imagen; fuente y
+  // fecha son opcionales. La descripción también sirve como texto alternativo.
+  imagen_descripcion?: string;
+  imagen_fuente?: string;
+  imagen_fecha?: string;
   // Bloque tipo "embed" (Canva u otro iframe-embed) — texto libre, "" cuando
   // no hay embed (nunca null), igual que video_url/imagen_url.
   embed_url: string;
   bloque_items: ContenidoBloqueItem[] | null;
+  // "Verdadero o falso" (R16): cuál es la respuesta correcta (null mientras
+  // no se elija) y la explicación que se muestra después de responder.
+  respuesta_verdadero?: boolean | null;
+  explicacion?: string;
 }
 export interface BloqueForm {
   tema: number;
@@ -117,7 +148,12 @@ export interface BloqueForm {
   filas?: Record<string, string>[] | null;
   video_url?: string | null;
   imagen_url?: string | null;
+  imagen_descripcion?: string;
+  imagen_fuente?: string;
+  imagen_fecha?: string;
   embed_url?: string | null;
+  respuesta_verdadero?: boolean | null;
+  explicacion?: string;
 }
 
 // ── Evaluación ────────────────────────────────────────────────

@@ -11,8 +11,9 @@ import {
   useGetMisProgresosQuery,
   useMarcarTemaCompletadoMutation,
   useGetCursoPlataformaQuery,
+  useResponderBloqueMutation,
 } from "@/redux/features/capacitacion/plataformaApiSlice";
-import BloqueRenderer from "@/app/components/plataforma/bloque-renderer";
+import BloqueRenderer, { type ResultadoQuiz } from "@/app/components/plataforma/bloque-renderer";
 import { ArrowLeft, ChevronLeft, ChevronRight, Bookmark, CheckCircle, Check, Play, Circle } from "lucide-react";
 
 export default function TemaClient({
@@ -31,8 +32,17 @@ export default function TemaClient({
   );
   const { data: progresosData } = useGetMisProgresosQuery();
   const [marcarCompletado, { isLoading: marcando }] = useMarcarTemaCompletadoMutation();
+  const [responderBloque] = useResponderBloqueMutation();
 
   const bloques = bloquesData ?? [];
+
+  // "Verdadero o falso" (R16): el servidor califica y dice la respuesta.
+  async function responderQuiz(bloqueId: number, opcionId: number): Promise<ResultadoQuiz> {
+    const r = await responderBloque({ bloque: bloqueId, opcion_seleccionada: opcionId }).unwrap();
+    const bloque = bloques.find((b) => b.id === bloqueId);
+    const correcta = bloque?.opciones?.find((o) => o.id === r.opcion_correcta);
+    return { correcta: r.es_correcta, respuestaCorrecta: correcta?.texto ?? null, explicacion: r.explicacion ?? "" };
+  }
   const progresos = progresosData?.results ?? [];
   const completado = progresos.some((p) => p.tema === temaId);
 
@@ -142,6 +152,7 @@ export default function TemaClient({
                     key={bloque.id}
                     bloque={bloque}
                     onVideoEnd={() => setVideoEnded(true)}
+                    onResponderQuiz={responderQuiz}
                   />
                 ))
               )}

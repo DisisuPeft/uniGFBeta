@@ -10,6 +10,9 @@ import {
   BloqueContenido,
   EvaluacionPlataforma,
   PreguntaConOpciones,
+  MiRespuestaBloque,
+  MisAvisos,
+  PerfilUsuario,
 } from "../types/capacitacion/plataforma-types";
 
 const plataformaApiSlice = apiSlice.injectEndpoints({
@@ -177,6 +180,30 @@ const plataformaApiSlice = apiSlice.injectEndpoints({
           : []),
       ],
     }),
+
+    // --- Bloque "Verdadero o falso" (R16) ---
+
+    responderBloque: builder.mutation<MiRespuestaBloque, { bloque: number; opcion_seleccionada: number }>({
+      query: (body) => ({ url: "/capacitacion/mis-respuestas-bloque/", method: "POST", body }),
+    }),
+
+    // --- Avisos (R17) ---
+
+    getMisAvisos: builder.query<MisAvisos, void>({
+      query: () => "/capacitacion/mis-avisos/",
+      providesTags: [{ type: "MiAviso", id: "LIST" }],
+    }),
+
+    marcarAvisosLeidos: builder.mutation<void, void>({
+      query: () => ({ url: "/capacitacion/mis-avisos/marcar-leidos/", method: "POST" }),
+      invalidatesTags: [{ type: "MiAviso", id: "LIST" }],
+    }),
+
+    // --- Perfil del usuario (R18), solo lectura ---
+
+    getPerfilUsuario: builder.query<PerfilUsuario, void>({
+      query: () => "/user/me/perfil/",
+    }),
   }),
 });
 
@@ -203,4 +230,11 @@ export const {
   // resultados
   useGetMisResultadosQuery,
   useEnviarResultadoMutation,
+  // verdadero o falso
+  useResponderBloqueMutation,
+  // avisos
+  useGetMisAvisosQuery,
+  useMarcarAvisosLeidosMutation,
+  // perfil
+  useGetPerfilUsuarioQuery,
 } = plataformaApiSlice;

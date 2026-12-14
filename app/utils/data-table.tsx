@@ -49,7 +49,7 @@ export function TablePagination({
   );
 
   return (
-    <div className="flex items-center justify-between px-6 py-3 border-t border-gray-100">
+    <nav aria-label="Paginación" className="flex items-center justify-between px-6 py-3 border-t border-gray-100">
       <p className="text-xs text-gray-500">
         Página {page} de {totalPages} · {count} registros
       </p>
@@ -57,6 +57,8 @@ export function TablePagination({
         <button
           onClick={() => onPage(page - 1)}
           disabled={page === 1}
+          aria-label="Página anterior"
+          title="Página anterior"
           className="p-1.5 rounded-md hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronLeft className="w-4 h-4 text-gray-600" />
@@ -69,6 +71,8 @@ export function TablePagination({
             )}
             <button
               onClick={() => onPage(p)}
+              aria-label={`Página ${p}`}
+              aria-current={p === page ? "page" : undefined}
               className={`min-w-[32px] h-8 px-2 rounded-md text-xs font-medium transition-colors ${
                 p === page
                   ? "bg-[#0056D2] text-white"
@@ -83,12 +87,14 @@ export function TablePagination({
         <button
           onClick={() => onPage(page + 1)}
           disabled={page === totalPages}
+          aria-label="Página siguiente"
+          title="Página siguiente"
           className="p-1.5 rounded-md hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronRight className="w-4 h-4 text-gray-600" />
         </button>
       </div>
-    </div>
+    </nav>
   );
 }
 

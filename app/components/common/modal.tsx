@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useCallback, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 interface ModalProps {
@@ -8,6 +8,14 @@ interface ModalProps {
   onClose: () => void;
   transparent?: boolean;
   children: React.ReactNode;
+}
+
+// createPortal necesita `document`: false durante SSR/hidratación, true ya en
+// el navegador. Sustituye al antiguo useState+useEffect(setIsMounted(true)),
+// que provocaba un render extra en cascada (react-hooks/set-state-in-effect).
+const noSuscribir = () => () => {};
+function useEnNavegador(): boolean {
+  return useSyncExternalStore(noSuscribir, () => true, () => false);
 }
 
 type MaxWidthClasses = {
@@ -22,12 +30,7 @@ export const Modal: React.FC<ModalProps> = ({
   transparent = false,
   children,
 }) => {
-  const [isMounted, setIsMounted] = useState<boolean>(false);
-
-  useEffect(() => {
-    setIsMounted(true);
-    return () => setIsMounted(false);
-  }, []);
+  const isMounted = useEnNavegador();
 
   useEffect(() => {
     if (show) {
@@ -71,9 +74,14 @@ export const Modal: React.FC<ModalProps> = ({
   if (!isMounted) return null;
 
   return createPortal(
+    // Cerrado, el modal sigue montado (para la transición): sin role/aria-modal
+    // e `inert`, los lectores de pantalla lo anunciaban como un diálogo abierto
+    // permanente y su contenido seguía siendo enfocable con Tab.
     <div
-      role="dialog"
-      aria-modal="true"
+      role={show ? "dialog" : undefined}
+      aria-modal={show ? true : undefined}
+      aria-hidden={show ? undefined : true}
+      inert={!show}
       className={`fixed inset-0 z-[9999] flex items-center justify-center px-4 py-[200px] sm:px-0 transition-opacity duration-300 ${
         show ? "opacity-100" : "opacity-0 pointer-events-none"
       }`}

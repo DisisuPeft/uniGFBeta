@@ -112,7 +112,7 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
   if (isLoading || !curso) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
-        <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+        <Loader2 className="w-6 h-6 animate-spin text-gray-500" />
       </div>
     );
   }
@@ -142,18 +142,21 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
           <button
             onClick={() => router.push("/dashboard/capacitacion/cursos")}
             title="Volver a cursos"
+            aria-label="Volver a cursos"
             className="p-1.5 -ml-1.5 rounded-lg hover:bg-white/10 text-gray-300 flex-shrink-0 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <button
             onClick={() => setSidebarOpen(true)}
+            aria-label="Abrir estructura del curso"
+            title="Estructura del curso"
             className="lg:hidden p-1.5 rounded-lg hover:bg-white/10 text-gray-300 flex-shrink-0 transition-colors"
           >
             <Menu className="w-4 h-4" />
           </button>
           <div className="min-w-0">
-            <p className="text-[11px] text-gray-400 leading-none">
+            <p className="text-[11px] text-gray-300 leading-none">
               Farrera Academy / Cursos
             </p>
             <p className="text-sm font-semibold leading-tight truncate max-w-[50vw]">
@@ -212,6 +215,7 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
             curso={curso}
             modulos={modulos ?? []}
             cats={cats}
+            onSelect={setSelection}
           />
         </div>
 
@@ -223,9 +227,10 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
               moduloId={selection.moduloId}
               temaId={selection.temaId}
               cats={cats}
+              onDeleted={() => setSelection({ kind: "info" })}
             />
           ) : (
-            <p className="p-4 text-xs text-gray-400">
+            <p className="p-4 text-xs text-gray-500">
               Selecciona una lección para ver sus propiedades.
             </p>
           )}
@@ -332,7 +337,7 @@ function EstructuraSidebar({
       </div>
 
       <div className="px-4 pb-3 flex flex-col gap-2.5 border-b border-gray-100">
-        <p className="text-[11px] font-bold tracking-wide text-gray-400 uppercase">
+        <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">
           Estructura del curso
         </p>
         {showForm ? (
@@ -349,6 +354,7 @@ function EstructuraSidebar({
                 if (e.key === "Escape") setShowForm(false);
               }}
               placeholder="Título del módulo"
+              aria-label="Título del módulo"
               className={inputCls}
             />
             <div className="flex gap-2">
@@ -467,6 +473,13 @@ function ModuloNode({
     if (!r.isConfirmed) return;
     try {
       await deleteModulo(modulo.id).unwrap();
+      // Si lo abierto (lección o evaluación) era de este módulo, ya no existe.
+      if (
+        (selection.kind === "tema" || selection.kind === "evalModulo") &&
+        selection.moduloId === modulo.id
+      ) {
+        onSelect({ kind: "info" });
+      }
     } catch {
       Swal.fire({ icon: "error", title: "Error", text: "No se pudo eliminar." });
     }
@@ -474,44 +487,56 @@ function ModuloNode({
 
   return (
     <div>
-      <div
-        className="group flex items-center gap-2 px-2 py-2 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors"
-        onClick={() => setExpanded((v) => !v)}
-      >
-        {expanded ? (
-          <ChevronDown className="w-3 h-3 text-gray-400 flex-shrink-0" />
-        ) : (
-          <ChevronRight className="w-3 h-3 text-gray-400 flex-shrink-0" />
-        )}
-        <span className="w-[22px] h-[22px] rounded-md bg-[#EEF0FF] text-[#5B5FEF] text-[11px] font-bold flex items-center justify-center flex-shrink-0">
-          {modulo.orden}
-        </span>
+      <div className="group flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-gray-50 transition-colors">
         {editing ? (
-          <input
-            autoFocus
-            value={titulo}
-            onClick={(e) => e.stopPropagation()}
-            onChange={(e) => setTitulo(e.target.value)}
-            onBlur={handleSaveTitulo}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleSaveTitulo();
-              }
-              if (e.key === "Escape") setEditing(false);
-            }}
-            className="flex-1 min-w-0 text-[13.5px] font-semibold px-2 py-1 border border-[#5B5FEF] rounded-md focus:outline-none"
-          />
+          <>
+            <ChevronRight className="w-3 h-3 text-gray-500 flex-shrink-0" />
+            <span className="w-[22px] h-[22px] rounded-md bg-[#EEF0FF] text-[#4B4FD6] text-[11px] font-bold flex items-center justify-center flex-shrink-0">
+              {modulo.orden}
+            </span>
+            <input
+              autoFocus
+              value={titulo}
+              aria-label="Título del módulo"
+              onChange={(e) => setTitulo(e.target.value)}
+              onBlur={handleSaveTitulo}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSaveTitulo();
+                }
+                if (e.key === "Escape") {
+                  setTitulo(modulo.titulo);
+                  setEditing(false);
+                }
+              }}
+              className="flex-1 min-w-0 text-[13.5px] font-semibold px-2 py-1 border border-[#5B5FEF] rounded-md focus:outline-none"
+            />
+          </>
         ) : (
-          <span className="flex-1 min-w-0 text-[13.5px] font-semibold text-gray-800 truncate">
-            {modulo.titulo}
-          </span>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="flex-1 min-w-0 flex items-center gap-2 text-left rounded-md focus-visible:outline-2 focus-visible:outline-[#5B5FEF]"
+          >
+            {expanded ? (
+              <ChevronDown className="w-3 h-3 text-gray-500 flex-shrink-0" />
+            ) : (
+              <ChevronRight className="w-3 h-3 text-gray-500 flex-shrink-0" />
+            )}
+            <span className="w-[22px] h-[22px] rounded-md bg-[#EEF0FF] text-[#4B4FD6] text-[11px] font-bold flex items-center justify-center flex-shrink-0">
+              {modulo.orden}
+            </span>
+            <span className="flex-1 min-w-0 text-[13.5px] font-semibold text-gray-800 truncate">
+              {modulo.titulo}
+            </span>
+          </button>
         )}
         {!editing && (
-          <div
-            className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-            onClick={(e) => e.stopPropagation()}
-          >
+          // Visibles también al llegar con el teclado (focus-within), no solo
+          // al pasar el mouse.
+          <div className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
             {!isFirst && (
               <IconBtn onClick={onMoveUp} title="Subir">
                 <ChevronDown className="w-3 h-3 rotate-180" />
@@ -548,12 +573,20 @@ function ModuloNode({
             cats={cats}
             onCreated={(id) => onSelect({ kind: "tema", moduloId: modulo.id, temaId: id })}
           />
-          {modulo.tiene_evaluacion && (
+          {modulo.tiene_evaluacion ? (
             <SidebarLeafButton
               label="Evaluación del módulo"
               active={selection.kind === "evalModulo" && selection.moduloId === modulo.id}
               onClick={() => onSelect({ kind: "evalModulo", moduloId: modulo.id })}
             />
+          ) : (
+            <button
+              onClick={() => onSelect({ kind: "evalModulo", moduloId: modulo.id })}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-semibold text-[#5B5FEF] hover:bg-[#F0F1FF] rounded-lg transition-colors"
+            >
+              <Plus className="w-3 h-3" />
+              Agregar evaluación
+            </button>
           )}
         </div>
       )}
@@ -591,7 +624,7 @@ function TemaLeaf({
         {tema.titulo}
       </span>
       {tema.duracion_estimada && (
-        <span className="text-[10.5px] text-gray-400 flex-shrink-0">
+        <span className="text-[10.5px] text-gray-600 flex-shrink-0">
           {tema.duracion_estimada}
         </span>
       )}
@@ -661,6 +694,7 @@ function AddTemaInline({
           if (e.key === "Escape") setShowForm(false);
         }}
         placeholder="Título de la lección"
+        aria-label="Título de la lección"
         className={inputCls + " text-xs py-1.5"}
       />
       <div className="flex gap-1.5">
@@ -690,12 +724,14 @@ function CenterPanel({
   curso,
   modulos,
   cats,
+  onSelect,
 }: {
   selection: Selection;
   cursoId: number;
   curso: Curso;
   modulos: Modulo[];
   cats: Cats;
+  onSelect: (s: Selection) => void;
 }) {
   if (selection.kind === "info") {
     return <InfoLanding curso={curso} />;
@@ -721,12 +757,16 @@ function CenterPanel({
     const mod = modulos.find((m) => m.id === selection.moduloId);
     return (
       <div className="max-w-3xl mx-auto p-6 sm:p-10 space-y-4">
-        <div className="text-xs text-gray-400">
+        <div className="text-xs text-gray-600">
           {mod?.titulo ?? "Módulo"} <span className="mx-1">/</span>
-          <span className="text-[#5B5FEF] font-medium">Evaluación del módulo</span>
+          <span className="text-[#4B4FD6] font-medium">Evaluación del módulo</span>
         </div>
         <SectionCard title="Evaluación del módulo" icon={ClipboardList}>
-          <EvaluacionModuloSection moduloId={selection.moduloId} cats={cats} />
+          <EvaluacionModuloSection
+            moduloId={selection.moduloId}
+            tieneEvaluacion={!!mod?.tiene_evaluacion}
+            cats={cats}
+          />
         </SectionCard>
       </div>
     );
@@ -741,6 +781,7 @@ function CenterPanel({
       temaId={selection.temaId}
       moduloTitulo={mod?.titulo ?? "Módulo"}
       cats={cats}
+      onGone={() => onSelect({ kind: "info" })}
     />
   );
 }
@@ -750,11 +791,13 @@ function TemaCenterPanel({
   temaId,
   moduloTitulo,
   cats,
+  onGone,
 }: {
   moduloId: number;
   temaId: number;
   moduloTitulo: string;
   cats: Cats;
+  onGone: () => void;
 }) {
   const { data } = useGetTemasByModuloQuery(moduloId);
   const tema = (data ?? []).find((t) => t.id === temaId);
@@ -772,15 +815,15 @@ function TemaCenterPanel({
     <div className="max-w-3xl mx-auto">
       <div className="px-6 sm:px-10 pt-7 pb-4 border-b border-gray-200 bg-white flex items-start justify-between gap-3">
         <div>
-          <div className="text-xs text-gray-400 flex items-center gap-1.5">
+          <div className="text-xs text-gray-500 flex items-center gap-1.5">
             <span>{moduloTitulo}</span>
             <span>/</span>
-            <span className="text-[#5B5FEF] font-medium">{tema.titulo}</span>
+            <span className="text-[#4B4FD6] font-medium">{tema.titulo}</span>
           </div>
           <div className="flex items-center gap-2.5 mt-1">
             <h1 className="text-lg font-bold text-gray-900">{tema.titulo}</h1>
             {!tema.activo && (
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
                 Oculta
               </span>
             )}
@@ -801,7 +844,7 @@ function TemaCenterPanel({
 
       <Sheet open={propsSheetOpen} onOpenChange={setPropsSheetOpen}>
         <SheetContent side="right" className="p-0">
-          <LeccionPropertiesPanel moduloId={moduloId} temaId={temaId} cats={cats} />
+          <LeccionPropertiesPanel moduloId={moduloId} temaId={temaId} cats={cats} onDeleted={onGone} />
         </SheetContent>
       </Sheet>
     </div>
@@ -814,10 +857,14 @@ function LeccionPropertiesPanel({
   moduloId,
   temaId,
   cats,
+  onDeleted,
 }: {
   moduloId: number;
   temaId: number;
   cats: Cats;
+  // La lección borrada es la abierta: sin esto la selección seguiría
+  // apuntando a ella y el panel central se quedaría cargando para siempre.
+  onDeleted: () => void;
 }) {
   const { data } = useGetTemasByModuloQuery(moduloId);
   const temas = [...(data ?? [])].sort((a, b) => a.orden - b.orden);
@@ -826,22 +873,30 @@ function LeccionPropertiesPanel({
   const { data: bloquesData } = useGetBloquesByTemaQuery(temaId);
   const [updateTema, { isLoading: saving }] = useUpdateTemaMutation();
   const [deleteTema] = useDeleteTemaMutation();
+  const [guardado, setGuardado] = useState(false);
 
-  const [form, setForm] = useState<Partial<TemaForm>>(() => ({
+  const [form, setFormState] = useState<Partial<TemaForm>>(() => ({
     titulo: tema?.titulo ?? "",
     duracion_estimada: tema?.duracion_estimada ?? "",
     tipo: tema?.tipo ?? cats.tiposTema[0]?.id ?? 1,
     activo: tema?.activo ?? true,
   }));
 
+  // Cualquier edición posterior oculta el aviso "Cambios guardados".
+  const setForm: typeof setFormState = (v) => {
+    setGuardado(false);
+    setFormState(v);
+  };
+
   if (!tema) {
-    return <p className="p-4 text-xs text-gray-400">Cargando…</p>;
+    return <p className="p-4 text-xs text-gray-500">Cargando…</p>;
   }
   const activeTema = tema;
 
   async function handleSave() {
     try {
       await updateTema({ id: activeTema.id, body: form }).unwrap();
+      setGuardado(true);
     } catch {
       Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
     }
@@ -853,18 +908,22 @@ function LeccionPropertiesPanel({
       title: "¿Eliminar lección?",
       text: `"${activeTema.titulo}"`,
       showCancelButton: true,
+      cancelButtonText: "Cancelar",
       confirmButtonText: "Sí",
       confirmButtonColor: "#dc2626",
     });
-    if (r.isConfirmed)
-      await deleteTema(activeTema.id)
-        .unwrap()
-        .catch(() => {});
+    if (!r.isConfirmed) return;
+    try {
+      await deleteTema(activeTema.id).unwrap();
+      onDeleted();
+    } catch {
+      Swal.fire({ icon: "error", title: "Error", text: "No se pudo eliminar la lección." });
+    }
   }
 
   return (
     <div className="flex flex-col gap-5 p-4">
-      <p className="text-[11px] font-bold tracking-wide text-gray-400 uppercase">
+      <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">
         Propiedades de la lección
       </p>
 
@@ -918,21 +977,28 @@ function LeccionPropertiesPanel({
       >
         {saving ? "Guardando…" : "Guardar"}
       </button>
+      <p role="status" className="-mt-3 text-xs text-emerald-700 min-h-4">
+        {guardado && (
+          <span className="inline-flex items-center gap-1">
+            <Check className="w-3.5 h-3.5" /> Cambios guardados
+          </span>
+        )}
+      </p>
 
       <hr className="border-gray-100" />
 
-      <p className="text-[11px] font-bold tracking-wide text-gray-400 uppercase">
+      <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">
         Estado de la lección
       </p>
       <div className="flex flex-col gap-2.5 text-sm">
         <div className="flex justify-between">
-          <span className="text-gray-400">Bloques</span>
+          <span className="text-gray-500">Bloques</span>
           <span className="font-semibold text-gray-700">
             {bloquesData?.length ?? 0}
           </span>
         </div>
         <div className="flex justify-between">
-          <span className="text-gray-400">Posición</span>
+          <span className="text-gray-500">Posición</span>
           <span className="font-semibold text-gray-700">
             {idx + 1} de {temas.length}
           </span>
@@ -966,7 +1032,7 @@ function InfoLanding({ curso }: { curso: Curso }) {
       <SectionCard title="Información del Curso" icon={BookOpen}>
         <CursoInfoDisplay curso={curso} />
       </SectionCard>
-      <p className="text-sm text-gray-400 text-center pt-2">
+      <p className="text-sm text-gray-600 text-center pt-2">
         Selecciona una lección en el panel izquierdo para comenzar a editar su
         contenido.
       </p>
@@ -996,7 +1062,7 @@ function CursoInfoDisplay({ curso }: { curso: Curso }) {
       {curso.descripcion && (
         <p className="text-sm text-gray-500">{curso.descripcion}</p>
       )}
-      <p className="text-xs text-gray-400">{curso.duracion_horas} horas totales</p>
+      <p className="text-xs text-gray-500">{curso.duracion_horas} horas totales</p>
     </div>
   );
 }
@@ -1019,9 +1085,12 @@ function CursoInfoForm({
     activo: curso.activo,
   });
 
+  const tituloVacio = !form.titulo.trim();
+
   async function handleSave() {
+    if (tituloVacio) return;
     try {
-      await update({ id: curso.id, body: form }).unwrap();
+      await update({ id: curso.id, body: { ...form, titulo: form.titulo.trim() } }).unwrap();
       onDone();
     } catch {
       Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
@@ -1034,8 +1103,15 @@ function CursoInfoForm({
         <input
           value={form.titulo}
           onChange={(e) => setForm((f) => ({ ...f, titulo: e.target.value }))}
+          aria-invalid={tituloVacio}
+          aria-describedby={tituloVacio ? "curso-titulo-error" : undefined}
           className={inputCls}
         />
+        {tituloVacio && (
+          <p id="curso-titulo-error" className="mt-1 text-xs text-red-600">
+            El título es obligatorio.
+          </p>
+        )}
       </Field>
       <Field label="Descripción">
         <textarea
@@ -1073,7 +1149,7 @@ function CursoInfoForm({
       <div className="flex gap-2 pt-1">
         <button
           onClick={handleSave}
-          disabled={saving}
+          disabled={saving || tituloVacio}
           className="px-4 py-2 text-sm font-medium text-white bg-[#1c2634] rounded-lg hover:bg-[#1c2634]/90 disabled:opacity-50 transition-colors"
         >
           {saving ? "Guardando…" : "Guardar"}
@@ -1091,16 +1167,23 @@ function CursoInfoForm({
 
 // ── Evaluación por Módulo ─────────────────────────────────────
 
+// tiene_evaluacion del módulo debe coincidir con que exista su evaluación:
+// el backend suma 1 al total de progreso del módulo cuando está activo
+// (serializers/colaborador.py), así que un módulo marcado sin evaluación real
+// nunca llegaría al 100 % para el colaborador.
 function EvaluacionModuloSection({
   moduloId,
+  tieneEvaluacion,
   cats,
 }: {
   moduloId: number;
+  tieneEvaluacion: boolean;
   cats: Cats;
 }) {
   const { data } = useGetEvaluacionesByModuloQuery(moduloId);
   const [createEval, { isLoading: creating }] = useCreateEvaluacionMutation();
   const [deleteEval] = useDeleteEvaluacionMutation();
+  const [updateModulo] = useUpdateModuloMutation();
 
   const evals = data ?? [];
   const eval0 = evals[0] ?? null;
@@ -1114,6 +1197,9 @@ function EvaluacionModuloSection({
         modulo: moduloId,
         activo: true,
       }).unwrap();
+      if (!tieneEvaluacion) {
+        await updateModulo({ id: moduloId, body: { tiene_evaluacion: true } }).unwrap();
+      }
     } catch {
       Swal.fire({
         icon: "error",
@@ -1129,13 +1215,19 @@ function EvaluacionModuloSection({
       icon: "warning",
       title: "¿Eliminar evaluación?",
       showCancelButton: true,
+      cancelButtonText: "Cancelar",
       confirmButtonText: "Sí",
       confirmButtonColor: "#dc2626",
     });
-    if (r.isConfirmed)
-      await deleteEval(eval0.id)
-        .unwrap()
-        .catch(() => {});
+    if (!r.isConfirmed) return;
+    try {
+      await deleteEval(eval0.id).unwrap();
+      if (tieneEvaluacion) {
+        await updateModulo({ id: moduloId, body: { tiene_evaluacion: false } }).unwrap();
+      }
+    } catch {
+      Swal.fire({ icon: "error", title: "Error", text: "No se pudo eliminar la evaluación." });
+    }
   }
 
   return (
@@ -1145,7 +1237,7 @@ function EvaluacionModuloSection({
           Evaluación del módulo
         </p>
         {eval0 && (
-          <IconBtn onClick={handleDelete} danger>
+          <IconBtn onClick={handleDelete} danger title="Eliminar evaluación">
             <Trash2 className="w-3.5 h-3.5" />
           </IconBtn>
         )}
@@ -1206,6 +1298,7 @@ function EvaluacionFinalSection({
       icon: "warning",
       title: "¿Eliminar evaluación final?",
       showCancelButton: true,
+      cancelButtonText: "Cancelar",
       confirmButtonText: "Sí",
       confirmButtonColor: "#dc2626",
     });
@@ -1222,11 +1315,11 @@ function EvaluacionFinalSection({
           <div className="flex items-center justify-between">
             <p className="text-sm font-medium text-gray-700">
               {eval0.titulo}{" "}
-              <span className="text-xs text-gray-400">
+              <span className="text-xs text-gray-500">
                 · puntaje mínimo {eval0.puntaje_minimo}
               </span>
             </p>
-            <IconBtn onClick={handleDelete} danger>
+            <IconBtn onClick={handleDelete} danger title="Eliminar evaluación final">
               <Trash2 className="w-3.5 h-3.5" />
             </IconBtn>
           </div>
@@ -1296,6 +1389,7 @@ function EvaluacionEditor({ evaluacion }: { evaluacion: Evaluacion }) {
               icon: "warning",
               title: "¿Eliminar pregunta?",
               showCancelButton: true,
+              cancelButtonText: "Cancelar",
               confirmButtonText: "Sí",
               confirmButtonColor: "#dc2626",
             });
@@ -1314,6 +1408,7 @@ function EvaluacionEditor({ evaluacion }: { evaluacion: Evaluacion }) {
             value={newTexto}
             onChange={(e) => setNewTexto(e.target.value)}
             placeholder="¿Cuál es la principal diferencia entre un líder y un jefe?"
+            aria-label="Texto de la pregunta"
             rows={2}
             className={inputCls + " resize-none"}
           />
@@ -1403,16 +1498,16 @@ function PreguntaCard({
         </p>
         <div className="flex items-center gap-0.5 flex-shrink-0">
           {!isFirst && (
-            <IconBtn onClick={onMoveUp}>
+            <IconBtn onClick={onMoveUp} title="Subir pregunta">
               <ChevronDown className="w-3 h-3 rotate-180" />
             </IconBtn>
           )}
           {!isLast && (
-            <IconBtn onClick={onMoveDown}>
+            <IconBtn onClick={onMoveDown} title="Bajar pregunta">
               <ChevronDown className="w-3 h-3" />
             </IconBtn>
           )}
-          <IconBtn onClick={onDelete} danger>
+          <IconBtn onClick={onDelete} danger title="Eliminar pregunta">
             <Trash2 className="w-3 h-3" />
           </IconBtn>
         </div>
@@ -1426,6 +1521,7 @@ function PreguntaCard({
               onClick={() => toggleCorrect(opt)}
               className="flex-shrink-0"
               title="Marcar como correcta"
+              aria-pressed={opt.es_correcta}
             >
               {opt.es_correcta ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
@@ -1441,6 +1537,7 @@ function PreguntaCard({
                   .catch(() => {})
               }
               danger
+              title="Eliminar opción"
             >
               <X className="w-3 h-3" />
             </IconBtn>
@@ -1449,7 +1546,12 @@ function PreguntaCard({
 
         {showOptForm ? (
           <div className="flex items-center gap-2 mt-1">
-            <button onClick={() => setNewCorrect((v) => !v)} type="button">
+            <button
+              onClick={() => setNewCorrect((v) => !v)}
+              type="button"
+              title="Marcar como correcta"
+              aria-pressed={newCorrect}
+            >
               {newCorrect ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
               ) : (
@@ -1461,6 +1563,7 @@ function PreguntaCard({
               value={newOpt}
               onChange={(e) => setNewOpt(e.target.value)}
               placeholder="Texto de la opción…"
+              aria-label="Texto de la opción"
               className={inputCls}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -1472,12 +1575,16 @@ function PreguntaCard({
             <button
               onClick={handleAddOpt}
               disabled={addingOpt || !newOpt.trim()}
+              aria-label="Agregar opción"
+              title="Agregar opción"
               className="p-1.5 rounded bg-[#1c2634] text-white disabled:opacity-50"
             >
               <Check className="w-3 h-3" />
             </button>
             <button
               onClick={() => setShowOptForm(false)}
+              aria-label="Cancelar"
+              title="Cancelar"
               className="p-1.5 rounded bg-gray-100 text-gray-600"
             >
               <X className="w-3 h-3" />
@@ -1554,7 +1661,7 @@ function CompetenciasSection({
                   <p className="text-sm font-medium text-gray-800">
                     {item.competencia_nombre}
                   </p>
-                  <p className="text-xs text-gray-400">{item.nivel_nombre}</p>
+                  <p className="text-xs text-gray-500">{item.nivel_nombre}</p>
                 </div>
                 <IconBtn
                   onClick={async () => {
@@ -1562,6 +1669,7 @@ function CompetenciasSection({
                       icon: "warning",
                       title: "¿Quitar competencia?",
                       showCancelButton: true,
+                      cancelButtonText: "Cancelar",
                       confirmButtonText: "Sí",
                       confirmButtonColor: "#dc2626",
                     });
@@ -1571,6 +1679,7 @@ function CompetenciasSection({
                         .catch(() => {});
                   }}
                   danger
+                  title="Quitar competencia"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </IconBtn>
@@ -1634,7 +1743,7 @@ function CompetenciasSection({
             label="Vincular competencia"
           />
         ) : lista.length === 0 ? (
-          <p className="text-sm text-gray-400">
+          <p className="text-sm text-gray-500">
             No hay competencias disponibles para vincular
           </p>
         ) : null}

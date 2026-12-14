@@ -93,6 +93,7 @@ export const apiSlice = createApi({
     "RutaAprendizaje",
     "CompetenciaColaborador",
     "MiPerfil",
+    "MiAviso",
   ],
   endpoints: () => ({}),
 });

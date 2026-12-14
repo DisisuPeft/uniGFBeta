@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { TbPlus, TbBook } from "react-icons/tb";
 import { Clock, BookMarked, Edit2, Trash2 } from "lucide-react";
 import Swal from "sweetalert2";
@@ -19,6 +19,9 @@ import { useGetStatusCursoCatalogoQuery } from "@/redux/features/catalogos/gener
 import { Curso, CursoForm } from "@/redux/features/types/capacitacion/types";
 
 const FORM_ID = "curso-form";
+// Tamaño de página pedido al servidor (?page_size=) y usado por la tabla para
+// calcular las páginas: tiene que ser el mismo número en ambos lados.
+const PAGE_SIZE = 10;
 const EMPTY: CursoForm = {
   titulo: "",
   descripcion: "",
@@ -35,7 +38,24 @@ const STATUS_CLS: Record<string, string> = {
 
 export default function CursosCapacitacionView() {
   const router = useRouter();
-  const { data, isLoading } = useGetCursosQuery();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // DataTable escribe ?page= y ?search= en la URL; aquí se leen para pedir
+  // al servidor la página y el filtro correctos.
+  const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
+  const search = searchParams.get("search") ?? "";
+  const { data, isLoading, isFetching, error } = useGetCursosQuery({ page, pageSize: PAGE_SIZE, search });
+
+  // Una página que ya no existe (p.ej. se borró el último curso de la última
+  // página, o el enlace es viejo) responde 404: se vuelve a la página 1.
+  const paginaInexistente =
+    page > 1 && !!error && "status" in error && error.status === 404;
+  useEffect(() => {
+    if (!paginaInexistente) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("page");
+    router.replace(`${pathname}${params.size ? `?${params}` : ""}`);
+  }, [paginaInexistente, pathname, router, searchParams]);
   const { data: statusList } = useGetStatusCursoCatalogoQuery();
   const [create, { isLoading: creating }] = useCreateCursoMutation();
   const [update, { isLoading: updating }] = useUpdateCursoMutation();
@@ -53,7 +73,7 @@ export default function CursosCapacitacionView() {
     setForm({ ...EMPTY, status: statusList?.[0]?.id ?? 1 });
     setDrawerOpen(true);
   }
-  function openEdit(c: Curso) {
+  const openEdit = useCallback((c: Curso) => {
     setSelected(c);
     setForm({
       titulo: c.titulo,
@@ -63,7 +83,7 @@ export default function CursosCapacitacionView() {
       activo: c.activo,
     });
     setDrawerOpen(true);
-  }
+  }, [setSelected, setForm, setDrawerOpen]);
   function closeDrawer() {
     setDrawerOpen(false);
     setSelected(null);
@@ -87,7 +107,7 @@ export default function CursosCapacitacionView() {
     }
   }
 
-  async function handleDelete(c: Curso) {
+  const handleDelete = useCallback(async (c: Curso) => {
     const result = await Swal.fire({
       icon: "warning",
       title: "¿Eliminar curso?",
@@ -104,9 +124,13 @@ export default function CursosCapacitacionView() {
     } catch {
       Swal.fire({ icon: "error", title: "Error", text: "No se pudo eliminar." });
     }
-  }
+  }, [remove]);
 
-  const columns: ColumnDef<Curso>[] = [
+  // Memorizadas: si se recrearan en cada render, react-table volvería a
+  // montar las celdas (botones incluidos) con cada cambio de estado — p.ej.
+  // al abrir el panel — y el foco no podría volver al botón "Editar" que lo
+  // abrió, porque ese botón ya no existiría.
+  const columns = useMemo<ColumnDef<Curso>[]>(() => [
     {
       id: "titulo",
       header: "Curso",
@@ -158,12 +182,16 @@ export default function CursosCapacitacionView() {
           </button>
           <button
             onClick={() => openEdit(c)}
+            aria-label={`Editar ${c.titulo}`}
+            title="Editar"
             className="p-2 rounded-lg text-gray-400 hover:text-[#0056D2] hover:bg-blue-50 transition-colors"
           >
             <Edit2 className="w-4.5 h-4.5" />
           </button>
           <button
             onClick={() => handleDelete(c)}
+            aria-label={`Eliminar ${c.titulo}`}
+            title="Eliminar"
             className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
           >
             <Trash2 className="w-4.5 h-4.5" />
@@ -171,7 +199,7 @@ export default function CursosCapacitacionView() {
         </div>
       ),
     },
-  ];
+  ], [router, openEdit, handleDelete]);
 
   return (
     <div className="p-6 sm:p-8 max-w-6xl mx-auto space-y-8">
@@ -199,19 +227,25 @@ export default function CursosCapacitacionView() {
         </div>
         <div>
           <p className="text-3xl font-bold tracking-tight text-gray-900">{data?.count ?? 0}</p>
-          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mt-0.5">Total cursos</p>
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mt-0.5">
+            {search.trim() ? "Cursos encontrados" : "Total cursos"}
+          </p>
         </div>
       </div>
 
       <DataTable
         columns={columns}
         data={data?.results ?? []}
-        isLoading={isLoading}
+        isLoading={isLoading || (isFetching && !data)}
         count={data?.count ?? 0}
-        pageSize={100}
+        pageSize={PAGE_SIZE}
         filters={[{ type: "search", key: "search", placeholder: "Buscar curso…" }]}
         emptyIcon={TbBook}
-        emptyMessage="No hay cursos registrados"
+        emptyMessage={
+          search.trim()
+            ? `Ningún curso coincide con «${search.trim()}»`
+            : "No hay cursos registrados"
+        }
       />
 
       <ConfigDrawer

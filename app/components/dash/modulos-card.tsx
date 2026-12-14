@@ -56,12 +56,14 @@ export default function ModulosGrid() {
 
         {/* Bottom items */}
         <div className="flex flex-col gap-5">
-          <button
+          <Link
+            href="/dashboard/ayuda"
             className="w-12 h-12 rounded-2xl flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-colors"
             title="Ayuda"
+            aria-label="Ayuda"
           >
             <HelpCircle className="w-5 h-5" />
-          </button>
+          </Link>
           <button
             onClick={handleLogout}
             className="w-12 h-12 rounded-2xl flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50/50 transition-colors"

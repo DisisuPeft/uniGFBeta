@@ -155,3 +155,7 @@ REVIEW.md
 !.claude/
 .claude/*
 .claude/commands/rsc-ship.md
+
+# tests
+/tests/e2e/.report
+/tests/e2e/.results

@@ -5,7 +5,7 @@ import { Plus, X } from "lucide-react";
 import { BloqueForm } from "@/redux/features/types/capacitacion/types";
 import { inputCls, selectCls, Field, IconBtn } from "../shared-ui";
 import { normalizeTipo } from "./bloque-utils";
-import { RichTextEditable } from "@/app/components/plataforma/bloque-renderer";
+import { RichTextEditable, PieDeImagenEdicion } from "@/app/components/plataforma/bloque-renderer";
 
 // ── Bloque Form Fields (dinámico por tipo) ────────────────────
 
@@ -68,6 +68,7 @@ export function BloqueFormFields({
                     }))
                   }
                   danger
+                  title="Quitar ítem"
                 >
                   <X className="w-3 h-3" />
                 </IconBtn>
@@ -105,6 +106,8 @@ export function BloqueFormFields({
                   setNewItem("");
                 }
               }}
+              aria-label="Agregar ítem"
+              title="Agregar ítem"
               className="px-3 py-2 text-xs font-medium text-white bg-[#1c2634] rounded-lg flex-shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -152,6 +155,7 @@ export function BloqueFormFields({
                   }))
                 }
                 danger
+                title="Quitar fila"
               >
                 <X className="w-3 h-3" />
               </IconBtn>
@@ -189,7 +193,7 @@ export function BloqueFormFields({
               className={inputCls}
             />
           </div>
-          <div className="flex items-center gap-2 text-xs text-gray-400">
+          <div className="flex items-center gap-2 text-xs text-gray-500">
             <div className="flex-1 h-px bg-gray-200" />
             o sube un archivo
             <div className="flex-1 h-px bg-gray-200" />
@@ -280,7 +284,7 @@ function ImagenCampos({
           className={inputCls}
         />
       </div>
-      <div className="flex items-center gap-2 text-xs text-gray-400">
+      <div className="flex items-center gap-2 text-xs text-gray-500">
         <div className="flex-1 h-px bg-gray-200" />
         o sube un archivo
         <div className="flex-1 h-px bg-gray-200" />
@@ -294,6 +298,10 @@ function ImagenCampos({
           if (file) setForm((f) => ({ ...f, imagen_url: "" }));
         }}
         className="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-[#F0F6FF] file:text-[#0056D2] hover:file:bg-[#e0edff] file:transition-colors"
+      />
+      <PieDeImagenEdicion
+        pie={form}
+        onChange={(pie) => setForm((f) => ({ ...f, ...pie }))}
       />
       {includeModo && (
         <Field label="Modo de visualización">

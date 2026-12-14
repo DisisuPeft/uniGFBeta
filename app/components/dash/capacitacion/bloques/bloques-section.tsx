@@ -11,6 +11,9 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type Announcements,
+  type ScreenReaderInstructions,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -36,14 +39,24 @@ import { TipoBloque } from "@/redux/features/types/catalagos/cat";
 import { BloqueContenido } from "@/redux/features/types/capacitacion/plataforma-types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Cats, IconBtn, AddBtn } from "../shared-ui";
-import { bloqueIcon, isItemsTipo, normalizeTipo, esEdicionEnLienzo, tipoImplementado } from "./bloque-utils";
+import {
+  bloqueIcon,
+  isItemsTipo,
+  normalizeTipo,
+  esEdicionEnLienzo,
+  tipoImplementado,
+  pieDe,
+  pieReversoDe,
+  appendPieDeImagen,
+  mensajeDeError,
+} from "./bloque-utils";
 import { BloqueFormFields } from "./bloque-form-fields";
 import { LiveItemsEditor } from "./bloque-item-editors";
 import { LienzoBloqueCard, DraftBloqueCard } from "./lienzo-bloque-card";
 import BloqueRenderer from "@/app/components/plataforma/bloque-renderer";
 
 export function fileFieldFor(tipoCodigo: string): "video_archivo" | "imagen_archivo" {
-  return ["texto-imagen", "texto-elemento-dinamico"].includes(normalizeTipo(tipoCodigo))
+  return ["texto-imagen", "texto-elemento-dinamico", "solo-imagen"].includes(normalizeTipo(tipoCodigo))
     ? "imagen_archivo"
     : "video_archivo";
 }
@@ -63,11 +76,16 @@ export function toBloqueContenido(b: ContenidoBloque): BloqueContenido {
     items: b.items,
     filas: b.filas,
     video_url: b.video_url,
-    video_stream_url: null,
+    video_stream_url: b.video_stream_url ?? null,
     imagen_url: b.imagen_url,
     imagen_archivo: b.imagen_archivo,
     embed_url: b.embed_url ?? "",
+    imagen_descripcion: b.imagen_descripcion ?? "",
+    imagen_fuente: b.imagen_fuente ?? "",
+    imagen_fecha: b.imagen_fecha ?? "",
     bloque_items: b.bloque_items,
+    respuesta_verdadero: b.respuesta_verdadero ?? null,
+    explicacion: b.explicacion ?? "",
   };
 }
 
@@ -78,14 +96,21 @@ export function toBloqueContenido(b: ContenidoBloque): BloqueContenido {
 // `form` solo trae un campo cuando el instructor lo tocó o inicializó, así
 // que su valor gana sobre `bloque` cuando está definido (incluida una
 // cadena/array vacíos, que son ediciones válidas, no "sin tocar").
+// `videoLocalUrl`: object URL del MP4 recién elegido (aún sin subir), para
+// que el instructor vea el video antes de guardar.
 export function buildPreviewBloque(
   bloque: ContenidoBloque,
   form: Partial<BloqueForm>,
   liveItems: ContenidoBloqueItem[] | null,
+  videoLocalUrl: string | null = null,
 ): BloqueContenido {
   const base = toBloqueContenido(bloque);
+  // Si el instructor cambió a un enlace distinto, el archivo guardado ya no
+  // debe tapar ese enlace en la vista previa (VideoBloque prioriza streamUrl).
+  const cambioAEnlace = !!form.video_url && form.video_url !== (base.video_url ?? "");
   return {
     ...base,
+    video_stream_url: videoLocalUrl ?? (cambioAEnlace ? null : base.video_stream_url),
     texto: form.texto !== undefined ? (form.texto ?? "") : base.texto,
     variante: form.variante !== undefined ? (form.variante ?? "") : base.variante,
     items: form.items !== undefined ? form.items : base.items,
@@ -93,6 +118,12 @@ export function buildPreviewBloque(
     video_url: form.video_url !== undefined ? form.video_url : base.video_url,
     imagen_url: form.imagen_url !== undefined ? form.imagen_url : base.imagen_url,
     embed_url: form.embed_url !== undefined ? (form.embed_url ?? "") : base.embed_url,
+    imagen_descripcion: form.imagen_descripcion ?? base.imagen_descripcion,
+    imagen_fuente: form.imagen_fuente ?? base.imagen_fuente,
+    imagen_fecha: form.imagen_fecha ?? base.imagen_fecha,
+    respuesta_verdadero:
+      form.respuesta_verdadero !== undefined ? form.respuesta_verdadero : base.respuesta_verdadero,
+    explicacion: form.explicacion ?? base.explicacion,
     // Un cambio explícito de imagen_url (incluida una cadena vacía, "quitar
     // imagen") reemplaza al archivo subido anteriormente — si no se anula
     // aquí, BloqueRenderer cae de vuelta a imagen_archivo (su fallback para
@@ -116,7 +147,7 @@ function LibraryPanel({
 }) {
   return (
     <div className="p-2 space-y-1">
-      <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider px-1 pb-1">
+      <p className="text-[11px] font-semibold text-gray-600 uppercase tracking-wider px-1 pb-1">
         Agregar bloque
       </p>
       {cats.tiposBloque.filter((t) => tipoImplementado(t.codigo)).map((t) => {
@@ -166,6 +197,7 @@ function PropertiesPanel({
     filas: bloque.filas ?? [],
     video_url: bloque.video_url ?? "",
     imagen_url: bloque.imagen_url ?? "",
+    ...pieDe(bloque),
   });
   const [file, setFile] = useState<File | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -198,6 +230,7 @@ function PropertiesPanel({
         if (form.texto) fd.append("texto", form.texto);
         if (form.variante) fd.append("variante", form.variante);
         fd.append(fileFieldFor(tipoCodigo), file);
+        if (fileFieldFor(tipoCodigo) === "imagen_archivo") appendPieDeImagen(fd, form);
         body = fd;
       }
       await updateBloque({ id: bloque.id, body }).unwrap();
@@ -205,8 +238,8 @@ function PropertiesPanel({
       setFormDirty(false);
       onSaved();
       return true;
-    } catch {
-      Swal.fire({ icon: "error", title: "Error", text: "No se pudo guardar." });
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "Error", text: mensajeDeError(err, "No se pudo guardar.") });
       return false;
     }
   }
@@ -236,6 +269,7 @@ function PropertiesPanel({
       icon: "warning",
       title: "¿Eliminar bloque?",
       showCancelButton: true,
+      cancelButtonText: "Cancelar",
       confirmButtonText: "Sí",
       confirmButtonColor: "#dc2626",
     });
@@ -252,14 +286,19 @@ function PropertiesPanel({
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-gray-100">
         <p className="text-xs font-semibold text-gray-700">Propiedades del bloque</p>
-        <button onClick={handleCloseAttempt} className="p-1 text-gray-400 hover:text-gray-600 lg:hidden">
+        <button
+          onClick={handleCloseAttempt}
+          aria-label="Cerrar"
+          title="Cerrar"
+          className="p-1 text-gray-500 hover:text-gray-700 lg:hidden"
+        >
           <X className="w-4 h-4" />
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {isItemsTipo(tipoCodigo) && (
           <div>
-            <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
+            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
               Vista previa
             </p>
             {/* Sin pointer-events-none a propósito: a diferencia de la
@@ -353,6 +392,8 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
   // o agregar uno nuevo) pasa primero por este guardado — así nunca se pierde
   // una edición sin guardar de forma silenciosa al cambiar de bloque.
   const saveCurrentRef = useRef<(() => Promise<boolean>) | null>(null);
+  // Último destino anunciado al reordenar con teclado (ver anunciosLector).
+  const ultimoDestinoRef = useRef<UniqueIdentifier | null>(null);
 
   async function trySelect(id: number | null): Promise<boolean> {
     if (selectedId !== null && selectedId !== id && saveCurrentRef.current) {
@@ -399,6 +440,50 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+
+  // Anuncios para lectores de pantalla al reordenar (por defecto dnd-kit los
+  // da en inglés y con el id interno: "Picked up draggable item 900"). Aquí se
+  // nombra el bloque por su tipo y su posición, que es lo que el instructor ve.
+  function describir(id: UniqueIdentifier): string {
+    const i = bloques.findIndex((b) => b.id === id);
+    const nombre = bloques[i]?.tipo_nombre?.trim();
+    return nombre ? `el bloque ${i + 1} (${nombre})` : `el bloque ${i + 1}`;
+  }
+  function posicion(id: UniqueIdentifier | undefined): string {
+    const i = bloques.findIndex((b) => b.id === id);
+    return `la posición ${i + 1} de ${bloques.length}`;
+  }
+  const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const instruccionesLector: ScreenReaderInstructions = {
+    draggable:
+      "Para reordenar este bloque, presiona Espacio o Enter para tomarlo. " +
+      "Usa las flechas arriba y abajo para moverlo, Espacio o Enter para soltarlo " +
+      "en la nueva posición, o Escape para cancelar.",
+  };
+  const anunciosLector: Announcements = {
+    onDragStart: ({ active }) => {
+      ultimoDestinoRef.current = active.id;
+      return `Tomaste ${describir(active.id)}. Está en ${posicion(active.id)}.`;
+    },
+    // dnd-kit también avisa "sobre sí mismo" justo al tomarlo y en cada
+    // re-medición: solo se anuncia un cambio real de posición, para no tapar
+    // el "Tomaste…" ni decir "se movió" cuando no se movió.
+    onDragOver: ({ active, over }) => {
+      const destino = over?.id ?? null;
+      if (destino === ultimoDestinoRef.current) return undefined;
+      ultimoDestinoRef.current = destino;
+      if (destino === null) return `${mayuscula(describir(active.id))} está fuera de la lista.`;
+      if (destino === active.id)
+        return `${mayuscula(describir(active.id))} volvió a su posición original, ${posicion(active.id)}.`;
+      return `${mayuscula(describir(active.id))} se movió a ${posicion(destino)}.`;
+    },
+    onDragEnd: ({ active, over }) =>
+      over
+        ? `Soltaste ${describir(active.id)} en ${posicion(over.id)}.`
+        : `Soltaste ${describir(active.id)} fuera de la lista; no se movió.`,
+    onDragCancel: ({ active }) =>
+      `Movimiento cancelado. ${mayuscula(describir(active.id))} vuelve a ${posicion(active.id)}.`,
+  };
 
   async function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
@@ -465,6 +550,7 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
         video_url: b.video_url,
         imagen_url: b.imagen_url,
         embed_url: b.embed_url,
+        ...pieDe(b),
       } as BloqueForm).unwrap();
 
       const items = b.bloque_items ?? [];
@@ -478,6 +564,9 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
             titulo: it.titulo,
             texto: it.texto,
             imagen_url: it.imagen_url,
+            ...pieDe(it),
+            imagen_reverso_url: it.imagen_reverso_url ?? "",
+            ...pieReversoDe(it),
             items: it.items,
           }).unwrap();
         } catch {
@@ -498,7 +587,7 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
 
   return (
     <div className="space-y-2">
-      <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+      <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">
         Bloques de contenido
       </p>
 
@@ -522,7 +611,7 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
         {/* Canvas */}
         <div className="flex-1 min-w-0 w-full space-y-1.5">
           {bloques.length === 0 && !draftTipo && (
-            <p className="text-xs text-gray-400 py-6 text-center border border-dashed border-gray-200 rounded-lg">
+            <p className="text-xs text-gray-500 py-6 text-center border border-dashed border-gray-200 rounded-lg">
               Agrega el primer bloque desde la biblioteca.
             </p>
           )}
@@ -532,6 +621,7 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
               collisionDetection={closestCenter}
               modifiers={[restrictToVerticalAxis, restrictToParentElement]}
               onDragEnd={handleDragEnd}
+              accessibility={{ announcements: anunciosLector, screenReaderInstructions: instruccionesLector }}
             >
               <SortableContext items={bloques.map((b) => b.id)} strategy={verticalListSortingStrategy}>
                 {bloques.map((b) => (

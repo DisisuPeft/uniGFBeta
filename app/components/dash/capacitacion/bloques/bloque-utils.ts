@@ -11,12 +11,13 @@ import {
   LayoutGrid,
   Wand2,
   Link2,
+  CircleHelp,
 } from "lucide-react";
 import DOMPurify from "isomorphic-dompurify";
 import { ContenidoBloque } from "@/redux/features/types/capacitacion/types";
 
 // Única allowlist de formato enriquecido del proyecto (bold/italic/underline/
-// link/bulleted-list/párrafos) — compartida por guardado
+// link/bulleted-list/párrafos y su alineación) — compartida por guardado
 // (RichTextEditable.onChange) y por render (BloqueRenderer, modo lectura).
 // Nunca se define en otro lugar. "p" es necesario porque Tiptap envuelve cada
 // párrafo en <p> — sin permitirlo, dos párrafos escritos con Enter se
@@ -25,8 +26,43 @@ import { ContenidoBloque } from "@/redux/features/types/capacitacion/types";
 // envolver en un contenedor que pueda contener <p> válidamente (<div>,
 // <blockquote>), nunca en otro <p>/<h2>/<h3> (HTML inválido — el navegador
 // cierra el tag exterior antes de tiempo).
-const RICH_TEXT_ALLOWED_TAGS = ["p", "b", "strong", "i", "em", "u", "a", "ul", "li", "br"];
-const RICH_TEXT_ALLOWED_ATTR = ["href"];
+// Debe coincidir con _TAGS_PERMITIDOS de common/sanitizar_html.py (backend).
+const RICH_TEXT_ALLOWED_TAGS = ["p", "b", "strong", "i", "em", "u", "a", "ul", "ol", "li", "br"];
+const RICH_TEXT_ALLOWED_ATTR = ["href", "class"];
+
+// Alineación de párrafos (reporte dic 2026, R08): se guarda como clase del
+// <p>. Solo estas dos clases exactas, y solo en <p> — igual que
+// CLASES_DE_ALINEACION en common/sanitizar_html.py (backend). Cualquier otra
+// clase se descarta: una clase libre permitiría inyectar estilos arbitrarios.
+export const ALINEACIONES = ["center", "justify"] as const;
+export type Alineacion = (typeof ALINEACIONES)[number];
+const CLASES_DE_ALINEACION: string[] = ALINEACIONES.map((a) => `text-${a}`);
+
+DOMPurify.removeHooks("uponSanitizeAttribute");
+DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
+  if (data.attrName !== "class") return;
+  const valor = data.attrValue.trim();
+  if (node.tagName === "P" && CLASES_DE_ALINEACION.includes(valor)) {
+    data.attrValue = valor;
+  } else {
+    data.keepAttr = false;
+  }
+});
+
+// Al pegar desde Google Docs/Word la alineación llega como estilo en línea
+// (style="text-align: center"), que el saneamiento elimina. Se traduce antes
+// a la clase permitida para no perder el centrado/justificado al pegar.
+export function alineacionDesdeEstilo(html: string): string {
+  if (!html || typeof DOMParser === "undefined") return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll<HTMLElement>("p").forEach((p) => {
+    const alineacion = p.style.textAlign;
+    if ((ALINEACIONES as readonly string[]).includes(alineacion)) {
+      p.className = `text-${alineacion}`;
+    }
+  });
+  return doc.body.innerHTML;
+}
 
 // Se registra una sola vez al cargar el módulo: fuerza rel/target seguros en
 // todo <a> y tira cualquier href que no sea http(s)/mailto (bloquea
@@ -121,7 +157,6 @@ const TIPOS_NO_IMPLEMENTADOS = [
   "separador",
   "objetivos-aprendizaje",
   "opcion-multiple",
-  "verdadero-falso",
 ];
 export function tipoImplementado(tipoCodigo: string | null | undefined): boolean {
   return !TIPOS_NO_IMPLEMENTADOS.includes(normalizeTipo(tipoCodigo));
@@ -163,7 +198,10 @@ export function bloqueIcon(codigo: string | null | undefined) {
     case "texto-video":
       return PlayCircle;
     case "texto-imagen":
+    case "solo-imagen":
       return ImageIcon;
+    case "verdadero-falso":
+      return CircleHelp;
     case "texto-elemento-dinamico":
       return Wand2;
     case "texto-paneles":
@@ -191,4 +229,118 @@ export function bloquePreview(b: ContenidoBloque): string {
   if (b.filas)
     return `${b.filas.length} fila${b.filas.length !== 1 ? "s" : ""}`;
   return "—";
+}
+
+// ── Pie de imagen ───────────────────────────────────────────────
+// Toda imagen de contenido lleva pie: la descripción es obligatoria (el
+// backend responde 400 sin ella) y fuente/fecha son opcionales.
+export const CAMPOS_PIE_DE_IMAGEN = ["imagen_descripcion", "imagen_fuente", "imagen_fecha"] as const;
+export const MENSAJE_PIE_FALTANTE =
+  "Toda imagen necesita un pie de imagen: escribe al menos la descripción.";
+
+type ConPie = {
+  imagen_descripcion?: string | null;
+  imagen_fuente?: string | null;
+  imagen_fecha?: string | null;
+};
+
+export function pieDe(o: ConPie | null | undefined) {
+  return {
+    imagen_descripcion: o?.imagen_descripcion ?? "",
+    imagen_fuente: o?.imagen_fuente ?? "",
+    imagen_fecha: o?.imagen_fecha ?? "",
+  };
+}
+
+export const MENSAJE_PIE_REVERSO_FALTANTE =
+  "La segunda imagen de la tarjeta también necesita su pie: escribe al menos la descripción.";
+
+type ConPieReverso = {
+  imagen_reverso_descripcion?: string | null;
+  imagen_reverso_fuente?: string | null;
+  imagen_reverso_fecha?: string | null;
+};
+
+// El pie de la segunda imagen (reverso) de una tarjeta, con los nombres de
+// campo de la API.
+export function pieReversoDe(o: ConPieReverso | null | undefined) {
+  return {
+    imagen_reverso_descripcion: o?.imagen_reverso_descripcion ?? "",
+    imagen_reverso_fuente: o?.imagen_reverso_fuente ?? "",
+    imagen_reverso_fecha: o?.imagen_reverso_fecha ?? "",
+  };
+}
+
+// Mismo pie con los nombres genéricos (imagen_*), para reutilizar los
+// componentes del pie con la segunda imagen.
+export function pieReversoComoPie(o: ConPieReverso | null | undefined) {
+  const r = pieReversoDe(o);
+  return {
+    imagen_descripcion: r.imagen_reverso_descripcion,
+    imagen_fuente: r.imagen_reverso_fuente,
+    imagen_fecha: r.imagen_reverso_fecha,
+  };
+}
+
+export function pieComoPieReverso(pie: ConPie) {
+  return {
+    imagen_reverso_descripcion: pie.imagen_descripcion ?? "",
+    imagen_reverso_fuente: pie.imagen_fuente ?? "",
+    imagen_reverso_fecha: pie.imagen_fecha ?? "",
+  };
+}
+
+export function faltaPieDeImagen(tieneImagen: boolean, pie: ConPie | null | undefined): boolean {
+  return tieneImagen && !(pie?.imagen_descripcion ?? "").trim();
+}
+
+export function appendPieDeImagen(fd: FormData, pie: ConPie | null | undefined) {
+  for (const campo of CAMPOS_PIE_DE_IMAGEN) {
+    fd.append(campo, (pie?.[campo] ?? "").trim());
+  }
+}
+
+export function appendPieReverso(fd: FormData, pie: ConPieReverso | null | undefined) {
+  const r = pieReversoDe(pie);
+  for (const [campo, valor] of Object.entries(r)) fd.append(campo, valor.trim());
+}
+
+// Mensaje legible de un error de la API: si el backend rechazó por el pie de
+// imagen, se muestra su mensaje en vez del genérico.
+// "Verdadero o falso" (R16): campos propios del tipo. Solo se incluyen en el
+// formulario de ese tipo, para no mandar campos ajenos en los demás bloques.
+export const MENSAJE_RESPUESTA_FALTANTE =
+  "Elige si la afirmación es verdadera o falsa antes de guardar la pregunta.";
+
+export function camposVerdaderoFalso(b: {
+  tipo_codigo?: string | null;
+  respuesta_verdadero?: boolean | null;
+  explicacion?: string | null;
+}): { respuesta_verdadero?: boolean | null; explicacion?: string } {
+  if (normalizeTipo(b.tipo_codigo) !== "verdadero-falso") return {};
+  return { respuesta_verdadero: b.respuesta_verdadero ?? null, explicacion: b.explicacion ?? "" };
+}
+
+export function faltaRespuestaCorrecta(
+  tipoCodigo: string | null | undefined,
+  form: { respuesta_verdadero?: boolean | null },
+): boolean {
+  return normalizeTipo(tipoCodigo) === "verdadero-falso" && form.respuesta_verdadero == null;
+}
+
+export function mensajeDeError(err: unknown, porDefecto: string): string {
+  const data = (err as { data?: Record<string, unknown> } | null)?.data;
+  for (const campo of [
+    "imagen_descripcion",
+    "imagen_reverso_descripcion",
+    "imagen_archivo",
+    "imagen_reverso_archivo",
+    "respuesta_verdadero",
+    "explicacion",
+  ]) {
+    const pie = data?.[campo];
+    if (Array.isArray(pie) && typeof pie[0] === "string") return pie[0];
+    if (typeof pie === "string") return pie;
+  }
+  return porDefecto;
 }

@@ -17,8 +17,20 @@ const capacitacionApiSlice = apiSlice.injectEndpoints({
     // CURSOS  — /capacitacion/cursos/
     // ==========================================================
 
-    getCursos: builder.query<PaginatedResponse<Curso>, void>({
-      query: () => "/capacitacion/cursos/",
+    // Lista paginada del dashboard. page_size se envía explícito para que la
+    // tabla calcule las páginas con el mismo tamaño que usa el servidor.
+    getCursos: builder.query<
+      PaginatedResponse<Curso>,
+      { page?: number; pageSize?: number; search?: string } | void
+    >({
+      query: (args) => {
+        const params = new URLSearchParams();
+        if (args?.page && args.page > 1) params.set("page", String(args.page));
+        if (args?.pageSize) params.set("page_size", String(args.pageSize));
+        if (args?.search?.trim()) params.set("search", args.search.trim());
+        const qs = params.toString();
+        return `/capacitacion/cursos/${qs ? `?${qs}` : ""}`;
+      },
       providesTags: [{ type: "Curso", id: "LIST" }],
     }),
     // Variante catálogo (sin paginar) — para selects.

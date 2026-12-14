@@ -25,7 +25,7 @@ import {
 } from "@/redux/features/competencias/competenciasApiSlice";
 import { RutaRecomendada } from "@/redux/features/types/competencias/types";
 import { iconMap } from "@/app/ui/icon/icon-map";
-import { resolveCursoImagen, resolveInscripcionActual } from "./curso-helpers";
+import { inscribirConAviso, resolveCursoImagen, resolveInscripcionActual, useEsAdmin } from "./curso-helpers";
 
 function Spinner() {
   return (
@@ -49,7 +49,7 @@ function CompetenciaBadge({
       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border"
       style={{
         borderColor: color ? `${color}40` : "#e2e8f0",
-        color: color || "#475569",
+        color: "#334155",
         backgroundColor: color ? `${color}10` : "#f1f5f9",
       }}
     >
@@ -64,6 +64,8 @@ interface CursoCardProps {
   completadoAt?: string | null;
   onInscribirse?: () => void;
   inscribiendo?: boolean;
+  // Admin sin inscripción: "Revisar" en vez de "Inscribirme".
+  modoRevision?: boolean;
 }
 
 function CursoRow({
@@ -71,6 +73,7 @@ function CursoRow({
   completadoAt,
   onInscribirse,
   inscribiendo,
+  modoRevision,
 }: CursoCardProps) {
   const isCompleted =
     !!completadoAt || (curso.progreso && curso.progreso.porcentaje === 100);
@@ -151,11 +154,19 @@ function CursoRow({
             href={`/plataforma/curso/${curso.id}`}
             className={`px-4 py-1.5 text-xs font-bold rounded-xl border transition-all duration-200 whitespace-nowrap ${
               isCompleted
-                ? "bg-emerald-50 border-emerald-100 text-emerald-600 hover:bg-emerald-600 hover:text-white"
+                ? "bg-emerald-50 border-emerald-100 text-emerald-700 hover:bg-emerald-700 hover:text-white"
                 : "bg-blue-50 border-blue-100 text-[#0056D2] hover:bg-[#0056D2] hover:text-white"
             }`}
           >
             {isCompleted ? "Ver curso" : "Continuar"}
+          </Link>
+        ) : modoRevision ? (
+          <Link
+            href={`/plataforma/curso/${curso.id}`}
+            title="Abrir el curso sin inscribirse, para revisar su maquetación"
+            className="px-4 py-1.5 text-xs font-bold rounded-xl border bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 transition-all duration-200 whitespace-nowrap"
+          >
+            Revisar
           </Link>
         ) : (
           <button
@@ -181,6 +192,7 @@ function CursoCard({
   completadoAt,
   onInscribirse,
   inscribiendo,
+  modoRevision,
 }: CursoCardProps) {
   const estado = completadoAt
     ? "completado"
@@ -198,12 +210,12 @@ function CursoCard({
       ? `${Math.round(progressPercent)}% completado`
       : "0% completado";
 
-  let statusBadgeBg = "bg-slate-400";
+  let statusBadgeBg = "bg-slate-600";
   let statusText = "No iniciado";
   let progressBarColor = "bg-slate-200";
 
   if (isCompleted) {
-    statusBadgeBg = "bg-[#10b981]";
+    statusBadgeBg = "bg-emerald-700";
     statusText = "Completado";
     progressBarColor = "bg-[#10b981]";
   } else if (estado === "inscrito") {
@@ -248,7 +260,7 @@ function CursoCard({
                 />
               ))}
               {curso.competencias.length > 2 && (
-                <span className="text-[10px] font-bold text-gray-400 self-center ml-0.5">
+                <span className="text-[10px] font-bold text-gray-500 self-center ml-0.5">
                   +{curso.competencias.length - 2}
                 </span>
               )}
@@ -261,7 +273,7 @@ function CursoCard({
         </div>
 
         <div className="mb-6 mt-auto">
-          <div className="text-[12px] font-bold text-slate-400 mb-2">
+          <div className="text-[12px] font-bold text-slate-500 mb-2">
             {progressText}
           </div>
           <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
@@ -273,7 +285,7 @@ function CursoCard({
         </div>
 
         <div className="flex items-center justify-between pt-1 border-t border-slate-50 mt-auto">
-          <div className="flex items-center text-slate-400 text-[13px] font-semibold gap-1.5">
+          <div className="flex items-center text-slate-500 text-[13px] font-semibold gap-1.5">
             <Clock className="w-4 h-4" strokeWidth={2} />
             <span>{curso.duracion_horas}h 00m</span>
           </div>
@@ -284,16 +296,26 @@ function CursoCard({
                 href={`/plataforma/curso/${curso.id}`}
                 className={`px-4 py-1.5 text-xs font-bold rounded-2xl border transition-all duration-300 flex items-center justify-center gap-1 ${
                   isCompleted
-                    ? "bg-emerald-50 border-emerald-100 text-emerald-600 hover:bg-emerald-600 hover:text-white"
+                    ? "bg-emerald-50 border-emerald-100 text-emerald-700 hover:bg-emerald-700 hover:text-white"
                     : "bg-blue-50 border-blue-100 text-[#0056D2] hover:bg-[#0056D2] hover:text-white"
                 }`}
               >
                 {isCompleted ? "Ver curso" : "Continuar"}
               </Link>
+            ) : modoRevision ? (
+              <Link
+                href={`/plataforma/curso/${curso.id}`}
+                title="Abrir el curso sin inscribirse, para revisar su maquetación"
+                className="px-4 py-1.5 text-xs font-bold rounded-2xl border bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 transition-all duration-300"
+              >
+                Revisar
+              </Link>
             ) : (
               <button
                 onClick={onInscribirse}
                 disabled={inscribiendo}
+                aria-label={`Inscribirme en ${curso.titulo}`}
+                title="Inscribirme"
                 className="w-9 h-9 rounded-full flex items-center justify-center border bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-all duration-300 disabled:opacity-50"
               >
                 {inscribiendo ? (
@@ -313,6 +335,7 @@ function CursoCard({
 export default function MisCursosDash() {
   const { data: userData } = useRetrieveUserQuery();
   const { data: misCursosData, isLoading: loadingMis } = useGetMisCursosQuery();
+  const esAdmin = useEsAdmin();
   const { data: inscripcionesData } = useGetMisInscripcionesQuery();
   const [inscribirse, { isLoading: inscribiendo }] =
     useInscribirseACursoMutation();
@@ -332,7 +355,9 @@ export default function MisCursosDash() {
     todos.map((c) => [c.id, resolveInscripcionActual(inscripciones, c.id)?.completado_at ?? null]),
   );
 
-  const nombre = userData?.nombre_completo?.split(" ")[0] ?? "Martha";
+  // Primer nombre del usuario; mientras carga (o si viene vacío) se saluda sin
+  // nombre — antes caía en un nombre de ejemplo fijo ("Martha").
+  const nombre = userData?.nombre_completo?.trim().split(/\s+/)[0] || null;
 
 
   // Competencia seleccionada
@@ -387,8 +412,7 @@ export default function MisCursosDash() {
         : true;
 
     const isComp =
-      completadoMap.has(curso.id) ||
-      (curso.progreso && curso.progreso.porcentaje === 100);
+      !!completadoMap.get(curso.id) || curso.progreso?.porcentaje === 100;
     const isInProg = curso.inscrito && !isComp;
     const isNotStarted = !curso.inscrito;
 
@@ -435,7 +459,7 @@ export default function MisCursosDash() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <h1 className="text-4xl lg:text-[40px] font-bold text-gray-900 tracking-tight leading-tight">
-              ¡Hola, {nombre}!
+              {nombre ? `¡Hola, ${nombre}!` : "¡Hola!"}
             </h1>
             <p className="text-slate-500 mt-2 text-base">
               Continúa con tu plan de capacitación
@@ -701,7 +725,8 @@ export default function MisCursosDash() {
             <div className="relative w-full sm:w-64">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
-                type="text"
+                type="search"
+                aria-label="Buscar cursos"
                 placeholder="Buscar cursos..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -711,6 +736,7 @@ export default function MisCursosDash() {
 
             <div className="relative w-full sm:w-auto">
               <select
+                aria-label="Filtrar por estado"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="appearance-none w-full sm:w-auto pl-4 pr-10 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none text-slate-600 font-semibold cursor-pointer"
@@ -726,12 +752,16 @@ export default function MisCursosDash() {
             <div className="hidden sm:flex border border-slate-100 rounded-xl overflow-hidden">
               <button
                 onClick={() => setViewMode("grid")}
+                aria-label="Vista en cuadrícula"
+                aria-pressed={viewMode === "grid"}
                 className={`p-2.5 ${viewMode === "grid" ? "bg-blue-50 text-[#0056D2]" : "bg-white text-slate-400 hover:text-slate-600"}`}
               >
                 <Grid className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setViewMode("list")}
+                aria-label="Vista en lista"
+                aria-pressed={viewMode === "list"}
                 className={`p-2.5 ${viewMode === "list" ? "bg-blue-50 text-[#0056D2]" : "bg-white text-slate-400 hover:text-slate-600"}`}
               >
                 <List className="w-4 h-4" />
@@ -749,8 +779,9 @@ export default function MisCursosDash() {
                   key={curso.id}
                   curso={curso}
                   completadoAt={completadoMap.get(curso.id) ?? null}
-                  onInscribirse={() => inscribirse({ curso: curso.id })}
+                  onInscribirse={() => inscribirConAviso(inscribirse, curso.id)}
                   inscribiendo={inscribiendo}
+                  modoRevision={esAdmin}
                 />
               ))}
             </div>
@@ -761,8 +792,9 @@ export default function MisCursosDash() {
                   key={curso.id}
                   curso={curso}
                   completadoAt={completadoMap.get(curso.id) ?? null}
-                  onInscribirse={() => inscribirse({ curso: curso.id })}
+                  onInscribirse={() => inscribirConAviso(inscribirse, curso.id)}
                   inscribiendo={inscribiendo}
+                  modoRevision={esAdmin}
                 />
               ))}
             </div>
