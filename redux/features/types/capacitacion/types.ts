@@ -71,6 +71,7 @@ export interface ContenidoBloqueItem {
   titulo: string | null;
   texto: string | null;
   imagen_url: string | null;
+  orientacion_imagen?: "horizontal" | "vertical";
   // Cuando la imagen del ítem se sube como archivo (en vez de URL externa),
   // el backend la devuelve aquí en lugar de en imagen_url.
   imagen_archivo: string | null;
@@ -94,6 +95,8 @@ export interface ContenidoBloqueItemForm {
   titulo?: string | null;
   texto?: string | null;
   imagen_url?: string | null;
+  //propiedas para formato de iamgen
+  orientacion_imagen?: "horizontal" | "vertical";
   imagen_descripcion?: string;
   imagen_fuente?: string;
   imagen_fecha?: string;
@@ -119,6 +122,8 @@ export interface ContenidoBloque {
   // URL reproducible del MP4 subido (null si no hay archivo). Opcional porque
   // los borradores locales del lienzo todavía no la tienen.
   video_stream_url?: string | null;
+  //propiedad para formato de orientacion imagen
+  orientacion_imagen?: "horizontal" | "vertical";
   imagen_url: string | null;
   // Cuando la imagen del bloque se sube como archivo (en vez de URL externa),
   // el backend la devuelve aquí en lugar de en imagen_url — mismo patrón que
@@ -148,6 +153,8 @@ export interface BloqueForm {
   filas?: Record<string, string>[] | null;
   video_url?: string | null;
   imagen_url?: string | null;
+  //propiedad para direccion de imagen formato
+  orientacion_imagen?: "horizontal" | "vertical";
   imagen_descripcion?: string;
   imagen_fuente?: string;
   imagen_fecha?: string;

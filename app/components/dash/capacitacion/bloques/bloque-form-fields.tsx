@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import {Plus, X, RectangleHorizontal, RectangleVertical} from "lucide-react";
 import { BloqueForm } from "@/redux/features/types/capacitacion/types";
 import { inputCls, selectCls, Field, IconBtn } from "../shared-ui";
 import { normalizeTipo } from "./bloque-utils";
@@ -299,6 +299,58 @@ function ImagenCampos({
         }}
         className="w-full text-sm text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-[#F0F6FF] file:text-[#0056D2] hover:file:bg-[#e0edff] file:transition-colors"
       />
+      {/* Orientación de la imagen */}
+      <Field label="Orientación de la imagen">
+        <div className="grid grid-cols-2 gap-3">
+
+          {/* Botón horizontal */}
+          <button
+            type="button"
+            onClick={() =>
+              setForm((f) => ({
+                ...f,
+                orientacion_imagen: "horizontal",
+              }))
+            }
+            aria-pressed={
+              (form.orientacion_imagen ?? "horizontal") === "horizontal"
+            }
+            className={`flex items-center justify-center gap-2 rounded-lg border p-3 text-sm font-medium transition-colors ${
+              (form.orientacion_imagen ?? "horizontal") === "horizontal"
+                ? "border-[#0056D2] bg-[#F0F6FF] text-[#0056D2]"
+                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+            }`}
+          >
+            <RectangleHorizontal className="h-5 w-5" />
+            Horizontal
+          </button>
+
+          {/* Botón vertical */}
+          <button
+            type="button"
+            onClick={() =>
+              setForm((f) => ({
+                ...f,
+                orientacion_imagen: "vertical",
+              }))
+            }
+            aria-pressed={form.orientacion_imagen === "vertical"}
+            className={`flex items-center justify-center gap-2 rounded-lg border p-3 text-sm font-medium transition-colors ${
+              form.orientacion_imagen === "vertical"
+                ? "border-[#0056D2] bg-[#F0F6FF] text-[#0056D2]"
+                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+            }`}
+          >
+            <RectangleVertical className="h-5 w-5" />
+            Vertical
+          </button>
+
+        </div>
+
+        <p className="mt-1 text-xs text-gray-500">
+          Selecciona cómo se mostrará la imagen al alumno.
+        </p>
+      </Field>
       <PieDeImagenEdicion
         pie={form}
         onChange={(pie) => setForm((f) => ({ ...f, ...pie }))}

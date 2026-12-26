@@ -114,6 +114,7 @@ export interface BloqueContenido {
   video_url: string | null;
   video_stream_url: string | null;
   imagen_url: string | null;
+  orientacion_imagen?: "horizontal" | "vertical";
   // El backend guarda el archivo subido aquí en vez de imagen_url cuando la
   // imagen viene de "Seleccionar archivo" (no de una URL externa) — ver
   // redux/features/types/capacitacion/types.ts para el mismo campo del lado

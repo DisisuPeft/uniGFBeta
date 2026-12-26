@@ -83,6 +83,7 @@ export function toBloqueContenido(b: ContenidoBloque): BloqueContenido {
     imagen_descripcion: b.imagen_descripcion ?? "",
     imagen_fuente: b.imagen_fuente ?? "",
     imagen_fecha: b.imagen_fecha ?? "",
+    orientacion_imagen: b.orientacion_imagen ?? "horizontal",
     bloque_items: b.bloque_items,
     respuesta_verdadero: b.respuesta_verdadero ?? null,
     explicacion: b.explicacion ?? "",
@@ -119,8 +120,10 @@ export function buildPreviewBloque(
     imagen_url: form.imagen_url !== undefined ? form.imagen_url : base.imagen_url,
     embed_url: form.embed_url !== undefined ? (form.embed_url ?? "") : base.embed_url,
     imagen_descripcion: form.imagen_descripcion ?? base.imagen_descripcion,
-    imagen_fuente: form.imagen_fuente ?? base.imagen_fuente,
-    imagen_fecha: form.imagen_fecha ?? base.imagen_fecha,
+imagen_fuente: form.imagen_fuente ?? base.imagen_fuente,
+imagen_fecha: form.imagen_fecha ?? base.imagen_fecha,
+orientacion_imagen:
+  form.orientacion_imagen ?? base.orientacion_imagen ?? "horizontal",
     respuesta_verdadero:
       form.respuesta_verdadero !== undefined ? form.respuesta_verdadero : base.respuesta_verdadero,
     explicacion: form.explicacion ?? base.explicacion,
@@ -191,14 +194,15 @@ function PropertiesPanel({
   const [updateBloque, { isLoading: saving }] = useUpdateBloqueMutation();
   const [deleteBloque] = useDeleteBloqueMutation();
   const [form, setForm] = useState<Partial<BloqueForm>>({
-    texto: bloque.texto ?? "",
-    variante: bloque.variante ?? "",
-    items: bloque.items ?? [],
-    filas: bloque.filas ?? [],
-    video_url: bloque.video_url ?? "",
-    imagen_url: bloque.imagen_url ?? "",
-    ...pieDe(bloque),
-  });
+  texto: bloque.texto ?? "",
+  variante: bloque.variante ?? "",
+  items: bloque.items ?? [],
+  filas: bloque.filas ?? [],
+  video_url: bloque.video_url ?? "",
+  imagen_url: bloque.imagen_url ?? "",
+  orientacion_imagen: bloque.orientacion_imagen ?? "horizontal",
+  ...pieDe(bloque),
+});
   const [file, setFile] = useState<File | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   // Refleja en vivo lo que LiveItemsEditor tiene en edición (título/texto/
@@ -230,8 +234,16 @@ function PropertiesPanel({
         if (form.texto) fd.append("texto", form.texto);
         if (form.variante) fd.append("variante", form.variante);
         fd.append(fileFieldFor(tipoCodigo), file);
-        if (fileFieldFor(tipoCodigo) === "imagen_archivo") appendPieDeImagen(fd, form);
-        body = fd;
+
+if (fileFieldFor(tipoCodigo) === "imagen_archivo") {
+  appendPieDeImagen(fd, form);
+  fd.append(
+    "orientacion_imagen",
+    form.orientacion_imagen ?? "horizontal",
+  );
+}
+
+body = fd;
       }
       await updateBloque({ id: bloque.id, body }).unwrap();
       setFile(null);
@@ -549,6 +561,7 @@ export function BloquesSection({ temaId, cats }: { temaId: number; cats: Cats })
         filas: b.filas,
         video_url: b.video_url,
         imagen_url: b.imagen_url,
+        orientacion_imagen: b.orientacion_imagen ?? "horizontal",
         embed_url: b.embed_url,
         ...pieDe(b),
       } as BloqueForm).unwrap();

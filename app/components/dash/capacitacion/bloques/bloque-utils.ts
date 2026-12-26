@@ -27,8 +27,22 @@ import { ContenidoBloque } from "@/redux/features/types/capacitacion/types";
 // <blockquote>), nunca en otro <p>/<h2>/<h3> (HTML inválido — el navegador
 // cierra el tag exterior antes de tiempo).
 // Debe coincidir con _TAGS_PERMITIDOS de common/sanitizar_html.py (backend).
-const RICH_TEXT_ALLOWED_TAGS = ["p", "b", "strong", "i", "em", "u", "a", "ul", "ol", "li", "br"];
-const RICH_TEXT_ALLOWED_ATTR = ["href", "class"];
+const RICH_TEXT_ALLOWED_TAGS = [
+  "p",
+  "b",
+  "strong",
+  "i",
+  "em",
+  "u",
+  "a",
+  "ul",
+  "ol",
+  "li",
+  "br",
+  "span",
+];
+
+const RICH_TEXT_ALLOWED_ATTR = ["href", "class", "style"];
 
 // Alineación de párrafos (reporte dic 2026, R08): se guarda como clase del
 // <p>. Solo estas dos clases exactas, y solo en <p> — igual que
@@ -37,15 +51,51 @@ const RICH_TEXT_ALLOWED_ATTR = ["href", "class"];
 export const ALINEACIONES = ["center", "justify"] as const;
 export type Alineacion = (typeof ALINEACIONES)[number];
 const CLASES_DE_ALINEACION: string[] = ALINEACIONES.map((a) => `text-${a}`);
+const TAMANOS_FUENTE_PERMITIDOS = [
+  "14px",
+  "16px",
+  "20px",
+  "24px",
+  "28px",
+  "32px",
+];
 
 DOMPurify.removeHooks("uponSanitizeAttribute");
+
 DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
-  if (data.attrName !== "class") return;
-  const valor = data.attrValue.trim();
-  if (node.tagName === "P" && CLASES_DE_ALINEACION.includes(valor)) {
-    data.attrValue = valor;
-  } else {
-    data.keepAttr = false;
+  // Permitir únicamente los tamaños de fuente autorizados en span.
+  if (data.attrName === "style") {
+    const match = data.attrValue.match(
+      /^\s*font-size\s*:\s*(14|16|20|24|28|32)px\s*;?\s*$/i
+    );
+
+    const tamano = match ? `${match[1]}px` : null;
+
+    if (
+      node.tagName === "SPAN" &&
+      tamano &&
+      TAMANOS_FUENTE_PERMITIDOS.includes(tamano)
+    ) {
+      data.attrValue = `font-size: ${tamano};`;
+    } else {
+      data.keepAttr = false;
+    }
+
+    return;
+  }
+
+  // Conservar únicamente las clases de alineación autorizadas.
+  if (data.attrName === "class") {
+    const valor = data.attrValue.trim();
+
+    if (
+      node.tagName === "P" &&
+      CLASES_DE_ALINEACION.includes(valor)
+    ) {
+      data.attrValue = valor;
+    } else {
+      data.keepAttr = false;
+    }
   }
 });
 

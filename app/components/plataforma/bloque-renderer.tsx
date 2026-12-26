@@ -5,7 +5,7 @@ import {
   ChevronLeft, ChevronRight, X, Bold, Italic, Underline as UnderlineIcon, List as ListIcon, Link2, ZoomIn,
   AlignLeft, AlignCenter, AlignJustify, RefreshCw, CheckCircle2, XCircle,
 } from "lucide-react";
-import { EditorContent, Extension, useEditor } from "@tiptap/react";
+import { EditorContent, Extension, Mark, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
@@ -261,6 +261,68 @@ const AlineacionDeParrafo = Extension.create({
   },
 });
 
+// Tamaños de fuente permitidos en el editor.
+const TAMANOS_FUENTE = [
+  "14px",
+  "16px",
+  "20px",
+  "24px",
+  "28px",
+  "32px",
+];
+
+const TamanoDeFuente = Mark.create({
+  name: "tamanoFuente",
+
+  addAttributes() {
+    return {
+      size: {
+        default: null,
+
+        parseHTML: (element) => {
+          const size = element.style.fontSize;
+
+          return TAMANOS_FUENTE.includes(size)
+            ? size
+            : null;
+        },
+
+        renderHTML: (attributes) => {
+          if (!attributes.size) {
+            return {};
+          }
+
+          return {
+            style: `font-size: ${attributes.size}`,
+          };
+        },
+      },
+    };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: "span[style]",
+        getAttrs: (element) => {
+          if (typeof element === "string") {
+            return false;
+          }
+
+          return TAMANOS_FUENTE.includes(
+            element.style.fontSize
+          )
+            ? {}
+            : false;
+        },
+      },
+    ];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ["span", HTMLAttributes, 0];
+  },
+});
 export function RichTextEditable({
   value,
   onChange,
@@ -279,12 +341,16 @@ export function RichTextEditable({
   const [linkDraft, setLinkDraft] = useState("");
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ heading: false, codeBlock: false, blockquote: false, horizontalRule: false }),
+      StarterKit.configure({
+        link: false,
+        underline: false,
+      }),
       Underline,
-      Link.configure({ openOnClick: false, autolink: false }),
+      Link,
       AlineacionDeParrafo,
+      TamanoDeFuente,
     ],
-    content: value,
+        content: value,
     immediatelyRender: false,
     editorProps: {
       // Limpia al pegar, no solo al guardar (plan §7): evita que el
@@ -299,8 +365,8 @@ export function RichTextEditable({
       },
     },
     onUpdate: ({ editor }) => {
-      setIsEmpty(editor.isEmpty);
-      onChange(sanitizeRichText(editor.getHTML()));
+      const html = editor.getHTML();
+      onChange(html);
     },
   }, []);
 
@@ -365,6 +431,37 @@ export function RichTextEditable({
         <button type="button" onMouseDown={noStealFocus} onClick={() => editor.chain().focus().toggleUnderline().run()} className={btnCls(editor.isActive("underline"))} title="Subrayado" aria-label="Subrayado" aria-pressed={editor.isActive("underline")}>
           <UnderlineIcon className="w-3.5 h-3.5" />
         </button>
+        <select
+          value={editor.getAttributes("tamanoFuente").size ?? ""}
+          onChange={(e) => {
+            const size = e.target.value;
+
+            if (size) {
+              editor
+                .chain()
+                .focus()
+                .setMark("tamanoFuente", { size })
+                .run();
+            } else {
+              editor
+                .chain()
+                .focus()
+                .unsetMark("tamanoFuente")
+                .run();
+            }
+          }}
+          aria-label="Tamaño de fuente"
+          title="Tamaño de fuente"
+          className="mx-1 h-7 cursor-pointer rounded-md border border-gray-200 bg-white px-1 text-xs text-gray-700 outline-none hover:border-gray-400 focus:border-[#0056D2]"
+        >
+          <option value="">Tamaño</option>
+
+          {TAMANOS_FUENTE.map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           onMouseDown={noStealFocus}
@@ -848,29 +945,37 @@ function ImagenEdicion({
 // La imagen real nunca se recorta (object-contain): detrás, la misma imagen
 // ampliada y con blur rellena el espacio sobrante en vez de dejarlo en blanco
 // o estirar/recortar la imagen principal para llenar el ancho.
-function ImagenConFondoDifuminado({ url, alt }: { url: string; alt: string }) {
+function ImagenConFondoDifuminado({
+  url,
+  alt,
+  orientacion = "horizontal",
+}: {
+  url: string;
+  alt: string;
+  orientacion?: "horizontal" | "vertical";
+}) {
+  const esVertical = orientacion === "vertical";
+
   return (
-    // 16:9 (R14): la misma proporción en cualquier ventana; la imagen nunca se
-    // recorta (object-contain) y el fondo difuminado rellena lo que sobre.
-    <div className="relative w-full aspect-video overflow-hidden rounded-xl bg-gray-100">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={url}
-        alt=""
-        aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60"
-      />
+    <div
+      className={`relative overflow-hidden rounded-xl bg-gray-100 ${
+        esVertical
+          ? "aspect-[3/4] w-full max-w-sm mx-auto"
+          : "aspect-video w-full"
+      }`}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={url}
         alt={alt}
-        className="relative w-full h-full object-contain"
+        className="absolute inset-0 h-full w-full object-cover"
       />
     </div>
   );
 }
 
 function ImagenBloque({
+  tipoCodigo,
   url,
   texto,
   items,
@@ -878,7 +983,7 @@ function ImagenBloque({
   vacioPlaceholder,
   modoEdicion,
   pie,
-  tipoCodigo,
+  orientacion = "horizontal",
 }: {
   tipoCodigo: string;
   url: string | null;
@@ -887,7 +992,8 @@ function ImagenBloque({
   dinamico: boolean;
   vacioPlaceholder?: boolean;
   modoEdicion?: ModoEdicion;
-  pie?: Partial<PieDeImagen>;
+  pie?: Partial<BloqueContenido>;
+  orientacion?: "horizontal" | "vertical";
 }) {
   const [open, setOpen] = useState(false);
   const hasItems = !!items?.length;
@@ -1205,17 +1311,19 @@ function SoloImagenBloque({
   pie,
   vacioPlaceholder,
   modoEdicion,
+  orientacion = "horizontal",
 }: {
   url: string | null;
   pie?: Partial<PieDeImagen>;
   vacioPlaceholder?: boolean;
   modoEdicion?: ModoEdicion;
+  orientacion?: "horizontal" | "vertical";
 }) {
   const alt = pie?.imagen_descripcion?.trim() ?? "";
   if (modoEdicion) {
     return (
       <div className="my-5 not-prose space-y-2">
-        {url && <ImagenConFondoDifuminado url={url} alt={alt} />}
+        {url && <ImagenConFondoDifuminado url={url} alt={alt} orientacion={orientacion} />}
         <ImagenEdicion
           url={url}
           tipoCodigo="solo-imagen"
@@ -1232,7 +1340,7 @@ function SoloImagenBloque({
   }
   return (
     <figure className="my-5 not-prose m-0">
-      <ImagenConFondoDifuminado url={url} alt={alt} />
+      <ImagenConFondoDifuminado url={url} alt={alt} orientacion={orientacion}/>
       <PieDeImagenTexto pie={pie} className="mt-1.5" />
     </figure>
   );
@@ -1771,6 +1879,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
         pie={bloque}
         vacioPlaceholder={vacioPlaceholder}
         modoEdicion={modoEdicion}
+        orientacion={bloque.orientacion_imagen}
       />
     );
   }
@@ -1786,6 +1895,7 @@ export default function BloqueRenderer({ bloque, onVideoEnd, vacioPlaceholder, m
         vacioPlaceholder={vacioPlaceholder}
         modoEdicion={modoEdicion}
         pie={bloque}
+        orientacion={bloque.orientacion_imagen}
       />
     );
   }
