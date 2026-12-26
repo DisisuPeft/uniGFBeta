@@ -45,7 +45,7 @@ export default function TemaClient({
   const [videoEnded, setVideoEnded] = useState(false);
 
   const [progresoMinimizado, setProgresoMinimizado] =
-    useState(false);
+    useState(true);
 
   // ============================================================
   // CONSULTAS
