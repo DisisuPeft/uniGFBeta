@@ -708,7 +708,7 @@ export default function TemaClient({
                     justify-center items-center
                     gap-2
                     px-8 py-3.5
-                    mr-15
+                    mr-20
                     bg-[#0056D2]
                     text-white
                     text-[15px]
