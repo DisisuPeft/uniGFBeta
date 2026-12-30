@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import Swal from "sweetalert2";
 
 import {
   useGetTemaQuery,
@@ -37,15 +39,21 @@ export default function TemaClient({
   cursoId: number;
   temaId: number;
 }) {
-
+   const router = useRouter();
   // ============================================================
   // ESTADOS
   // ============================================================
 
-  const [videoEnded, setVideoEnded] = useState(false);
+  const [videosTerminados, setVideosTerminados] =
+  useState<number[]>([]);
 
   const [progresoMinimizado, setProgresoMinimizado] =
     useState(true);
+
+  // Reiniciar la validación al cambiar de tema
+  useEffect(() => {
+    setVideosTerminados([]);
+  }, [temaId]);
 
   // ============================================================
   // CONSULTAS
@@ -66,11 +74,14 @@ export default function TemaClient({
     tema: temaId,
   });
 
-  const { data: temasModuloData } =
-    useGetTemasQuery(
-      { modulo: tema?.modulo ?? 0 },
-      { skip: !tema?.modulo }
-    );
+  const {
+    data: temasModuloData,
+    isFetching: cargandoTemasModulo,
+    isError: errorTemasModulo,
+  } = useGetTemasQuery(
+    { modulo: tema?.modulo ?? 0 },
+    { skip: !tema?.modulo }
+  );
 
   const { data: progresosData } =
     useGetMisProgresosQuery();
@@ -124,7 +135,7 @@ export default function TemaClient({
     (p) => p.tema === temaId
   );
 
-  const hasVideo = bloques.some((b) => {
+  const bloquesVideo = bloques.filter((b) => {
     const codigo =
       b.tipo_codigo?.toLowerCase().trim();
 
@@ -134,6 +145,13 @@ export default function TemaClient({
     );
   });
 
+  const hasVideo = bloquesVideo.length > 0;
+
+  const videoEnded =
+    bloquesVideo.every((b) =>
+      videosTerminados.includes(b.id)
+    );
+
   const canComplete =
     completado || !hasVideo || videoEnded;
 
@@ -141,7 +159,7 @@ export default function TemaClient({
   // NAVEGACIÓN ENTRE TEMAS
   // ============================================================
 
-  const temasModulo = temasModuloData ?? [];
+  const temasModulo = [...(temasModuloData ?? [])].sort((a, b) => a.orden - b.orden);
 
   const currentIndex = temasModulo.findIndex(
     (t) => t.id === temaId
@@ -162,10 +180,13 @@ export default function TemaClient({
   // SIGUIENTE MÓDULO
   // ============================================================
 
-  const { data: modulosData } =
-    useGetModulosQuery({
-      curso: cursoId,
-    });
+  const {
+    data: modulosData,
+    isFetching: cargandoModulos,
+    isError: errorModulos,
+  } = useGetModulosQuery({
+    curso: cursoId,
+  });
 
   const modulos = [
     ...(modulosData ?? []),
@@ -185,8 +206,11 @@ export default function TemaClient({
   // EVALUACIONES
   // ============================================================
 
-  const { data: evalsModuloData } =
-    useGetEvaluacionesQuery(
+  const {
+      data: evalsModuloData,
+      isFetching: cargandoEvalsModulo,
+      isError: errorEvalsModulo,
+    } = useGetEvaluacionesQuery(
       { modulo: tema?.modulo ?? 0 },
       { skip: !tema?.modulo }
     );
@@ -196,6 +220,8 @@ export default function TemaClient({
 
   const {
     data: temasSiguienteModuloData,
+    isFetching: cargandoSiguienteModulo,
+    isError: errorSiguienteModulo,
   } = useGetTemasQuery(
     { modulo: siguienteModulo?.id ?? 0 },
     { skip: !siguienteModulo }
@@ -207,10 +233,13 @@ export default function TemaClient({
     (a, b) => a.orden - b.orden
   )[0];
 
-  const { data: evalsCursoData } =
-    useGetEvaluacionesQuery({
-      curso: cursoId,
-    });
+  const {
+    data: evalsCursoData,
+    isFetching: cargandoEvalsCurso,
+    isError: errorEvalsCurso,
+  } = useGetEvaluacionesQuery({
+    curso: cursoId,
+  });
 
   const evalsCurso =
     evalsCursoData ?? [];
@@ -251,6 +280,33 @@ export default function TemaClient({
   // PROGRESO GLOBAL DEL CURSO
   // ============================================================
 
+    const errorNavegacion =
+  errorTemasModulo ||
+  errorModulos ||
+  errorEvalsModulo ||
+  errorEvalsCurso ||
+  errorSiguienteModulo;
+
+const navegacionCargando =
+  !errorNavegacion &&
+  (
+    !tema?.modulo ||
+    !temasModuloData ||
+    !modulosData ||
+    !evalsModuloData ||
+    !evalsCursoData ||
+    cargandoTemasModulo ||
+    cargandoModulos ||
+    cargandoEvalsModulo ||
+    cargandoEvalsCurso ||
+    cargandoSiguienteModulo ||
+    currentIndex === -1 ||
+    Boolean(
+      siguienteModulo &&
+      !temasSiguienteModuloData
+    )
+  );
+    
   const totalTemas =
     curso?.progreso?.total ?? 0;
 
@@ -265,27 +321,108 @@ export default function TemaClient({
     Math.max(0, progresoPorcentaje)
   );
 
-  // Círculo pequeño de progreso.
-  const radio = 19;
 
-  const circunferencia =
-    2 * Math.PI * radio;
-
-  const desplazamiento =
-    circunferencia -
-    (porcentajeSeguro / 100) * circunferencia;
 
   // ============================================================
   // COMPLETAR TEMA
   // ============================================================
 
   const handleCompletar = async () => {
-    if (completado || marcando) return;
+    if (
+      completado ||
+      marcando ||
+      !canComplete
+    ) {
+      return;
+    }
 
-    await marcarCompletado({
-      tema: temaId,
-      curso: cursoId,
-    });
+    if (errorNavegacion) {
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo continuar",
+        text: "No fue posible cargar la información del curso. Recarga la página e inténtalo nuevamente.",
+        confirmButtonColor: "#0056D2",
+      });
+
+      return;
+    }
+
+    if (navegacionCargando) {
+      return;
+    }
+
+    try {
+      // Guardar el progreso del tema.
+      await marcarCompletado({
+        tema: temaId,
+        curso: cursoId,
+      }).unwrap();
+
+      // Si existe otro tema, avanzar directamente.
+      if (siguienteTema) {
+        router.push(
+          `/plataforma/curso/${cursoId}/tema/${siguienteTema.id}`
+        );
+
+        return;
+      }
+
+      // Terminó el último tema del módulo.
+      await Swal.fire({
+        icon: "success",
+        title: "¡Felicidades!",
+        text: "Muchas gracias por completar las actividades del módulo.",
+        confirmButtonText: "Continuar",
+        confirmButtonColor: "#0056D2",
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+      });
+
+      // Ir a la evaluación del módulo.
+      if (evalsModulo.length > 0) {
+        router.push(
+          `/plataforma/curso/${cursoId}/evaluacion/${evalsModulo[0].id}`
+        );
+
+        return;
+      }
+
+      // Ir al primer tema del siguiente módulo.
+      if (primerTemaSiguienteModulo) {
+        router.push(
+          `/plataforma/curso/${cursoId}/tema/${primerTemaSiguienteModulo.id}`
+        );
+
+        return;
+      }
+
+      // Ir a la evaluación final del curso.
+      if (evalsCurso.length > 0) {
+        router.push(
+          `/plataforma/curso/${cursoId}/evaluacion/${evalsCurso[0].id}`
+        );
+
+        return;
+      }
+
+      // Regresar al resumen del curso.
+      router.push(
+        `/plataforma/curso/${cursoId}`
+      );
+
+    } catch (error) {
+      console.error(
+        "Error al completar el tema:",
+        error
+      );
+
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo completar el tema",
+        text: "Ocurrió un error. Inténtalo nuevamente.",
+        confirmButtonColor: "#0056D2",
+      });
+    }
   };
 
   // ============================================================
@@ -584,11 +721,14 @@ export default function TemaClient({
                     key={bloque.id}
                     bloque={bloque}
                     onVideoEnd={() =>
-                      setVideoEnded(true)
+                      setVideosTerminados((prev) =>
+                        prev.includes(bloque.id)
+                          ? prev
+                          : [...prev, bloque.id]
+                      )
                     }
                     onResponderQuiz={responderQuiz}
                   />
-
                 ))
 
               )}
@@ -609,6 +749,7 @@ export default function TemaClient({
               sm:items-center
               justify-between
               gap-6
+              lg:pr-30
             "
           >
 
@@ -636,7 +777,38 @@ export default function TemaClient({
 
             {completado ? (
 
-              siguientePaso.tipo === "resumen" ? (
+            navegacionCargando ? (
+
+              <div className="flex items-center gap-2 text-gray-500">
+                <div className="
+                  w-5 h-5
+                  border-2 border-gray-400
+                  border-t-transparent
+                  rounded-full
+                  animate-spin
+                " />
+
+                Cargando siguiente paso...
+              </div>
+
+            ) : errorNavegacion ? (
+
+              <button
+                onClick={() => router.refresh()}
+                className="
+                  flex items-center gap-2
+                  px-6 py-3
+                  bg-amber-50
+                  text-amber-700
+                  rounded-xl
+                  font-bold
+                  hover:bg-amber-100
+                "
+              >
+                Reintentar cargar el siguiente paso
+              </button>
+
+            ) : siguientePaso.tipo === "resumen" ? (
 
                 <Link
                   href={`/plataforma/curso/${cursoId}`}
@@ -701,14 +873,17 @@ export default function TemaClient({
                 {/* COMPLETAR TEMA */}
 
                 <button
-                   onClick={handleCompletar}
-                  disabled={marcando || !canComplete}
+                  onClick={handleCompletar}
+                  disabled={
+                    marcando ||
+                    !canComplete ||
+                    navegacionCargando
+                  }
                   className="
                     inline-flex
                     justify-center items-center
                     gap-2
                     px-8 py-3.5
-                    mr-20
                     bg-[#0056D2]
                     text-white
                     text-[15px]
