@@ -1035,7 +1035,7 @@ function ImagenBloque({
   if (modoEdicion) {
     return (
       <div className="my-5 not-prose space-y-2">
-        {url && <ImagenConFondoDifuminado url={url} alt={alt} />}
+        {url && <ImagenConFondoDifuminado url={url} alt={alt} orientacion={orientacion} />}
         {/* Siempre visible, nunca solo al pasar el mouse (group-hover): en
             pantallas táctiles no hay hover, así que un admin en tablet no
             tenía ninguna forma de descubrir que podía cambiar la imagen ya
@@ -1098,7 +1098,7 @@ function ImagenBloque({
             onClick={() => dinamico && setOpen(true)}
             className={`block w-full rounded-xl overflow-hidden ${dinamico ? "cursor-zoom-in" : "cursor-default"}`}
           >
-            <ImagenConFondoDifuminado url={url} alt={alt} />
+            <ImagenConFondoDifuminado url={url} alt={alt} orientacion={orientacion} />
           </button>
           <PieDeImagenTexto pie={pie} className="mt-1.5" />
         </figure>
