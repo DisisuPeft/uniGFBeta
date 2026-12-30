@@ -11,6 +11,7 @@ import {
   BookOpen,
   Award,
   Compass,
+  HelpCircle,
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
@@ -103,61 +104,98 @@ export default function CapacitacionSidebar({
   // desbordaría por esa misma altura. En el drawer móvil (sin ese hermano)
   // flex-1 simplemente no hace nada, inofensivo.
   function renderSidebarContent(isCollapsed: boolean) {
-    return (
-      <div className="flex flex-col flex-1 min-h-0 bg-white">
-        {/* Botón de Inicio al principio de todo */}
-        <div className="px-3 pt-4">
-          <Link
-            href="/dashboard"
-            onClick={() => setOpen(false)}
-            title={isCollapsed ? "Inicio" : undefined}
-            className={`flex items-center text-sm rounded-xl transition-all duration-300 ${
-              isCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-4 py-2.5"
-            } ${
-              pathname === "/dashboard"
-                ? "bg-slate-100 text-slate-900 font-bold"
-                : "text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium"
-            }`}
-          >
-            <Home className="w-[18px] h-[18px] flex-shrink-0 text-slate-400" strokeWidth={2.0} />
-            {!isCollapsed && "Inicio"}
-          </Link>
-        </div>
+  return (
+    <div className="flex flex-col flex-1 min-h-0 bg-white">
+      {/* Inicio */}
+      <div className="px-3 pt-4">
+        <Link
+          href="/dashboard"
+          onClick={() => setOpen(false)}
+          title={isCollapsed ? "Inicio" : undefined}
+          className={`flex items-center text-sm rounded-xl transition-all duration-300 ${
+            isCollapsed
+              ? "justify-center px-0 py-2.5"
+              : "gap-3 px-4 py-2.5"
+          } ${
+            pathname === "/dashboard"
+              ? "bg-slate-100 text-slate-900 font-bold"
+              : "text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium"
+          }`}
+        >
+          <Home
+            className="w-[18px] h-[18px] flex-shrink-0 text-slate-400"
+            strokeWidth={2}
+          />
 
-        <div className="border-t border-gray-100 my-4 mx-4" />
-
-        {/* Título de Sección — se oculta colapsado, no cabe sin la etiqueta */}
-        {!isCollapsed && (
-          <div className="px-7 mb-2 flex items-center gap-2">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Capacitación
-            </span>
-          </div>
-        )}
-
-        {/* Enlaces de navegación */}
-        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
-          {renderNavLinks(isCollapsed)}
-        </nav>
-
-        {/* Tarjeta de Farrera Academy al final — no cabe colapsado */}
-        {!isCollapsed && (
-          <div className="p-4 mt-auto flex justify-center w-full">
-            <div className="relative w-[208px] h-[277px]">
-              <Image
-                src="/assets/farrera-academy-card.png"
-                alt="Farrera Academy Card"
-                fill
-                sizes="208px"
-                priority
-                className="object-contain"
-              />
-            </div>
-          </div>
-        )}
+          {!isCollapsed && "Inicio"}
+        </Link>
       </div>
-    );
-  }
+
+      <div className="border-t border-gray-100 my-4 mx-4" />
+
+      {/* Título */}
+      {!isCollapsed && (
+        <div className="px-7 mb-2">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Capacitación
+          </span>
+        </div>
+      )}
+
+      {/* Navegación */}
+      <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
+        {renderNavLinks(isCollapsed)}
+      </nav>
+
+      {/* Tarjeta de Farrera Academy */}
+      {!isCollapsed && (
+        <div className="p-4 mt-auto flex justify-center w-full">
+          <div className="relative w-[208px] h-[277px]">
+            <Image
+              src="/assets/farrera-academy-card.png"
+              alt="Farrera Academy Card"
+              fill
+              sizes="208px"
+              priority
+              className="object-contain"
+            />
+          </div>
+        </div>
+        
+      )}
+
+      {/* Botones inferiores */}
+      <div className="border-t border-gray-100 p-3">
+        <Link
+          href="/ayuda"
+          onClick={() => setOpen(false)}
+          title={isCollapsed ? "Ayuda" : undefined}
+          aria-label="Ayuda"
+          className={`flex items-center text-sm rounded-xl transition-all duration-300 ${
+            isCollapsed
+              ? "justify-center px-0 py-2.5"
+              : "gap-3 px-4 py-2.5"
+          } ${
+            pathname === "/ayuda"
+              ? "bg-[#f0f4ff] text-[#0056D2] font-bold"
+              : "text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium"
+          }`}
+        >
+          <HelpCircle
+            className={`w-[18px] h-[18px] flex-shrink-0 ${
+              pathname === "/ayuda"
+                ? "text-[#0056D2]"
+                : "text-slate-400"
+            }`}
+            strokeWidth={2}
+          />
+
+          {!isCollapsed && "Ayuda"}
+        </Link>
+      </div>
+    </div>
+  );
+}
 
   return (
     <>
@@ -228,6 +266,7 @@ export default function CapacitacionSidebar({
         )}
         {renderSidebarContent(collapsed)}
       </div>
+      
     </>
   );
 }
