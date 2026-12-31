@@ -19,6 +19,7 @@ import {
   Zap,
   Settings2,
   Menu,
+  Image,
 } from "lucide-react";
 import Swal from "sweetalert2";
 import {
@@ -90,7 +91,8 @@ type Selection =
   | { kind: "tema"; moduloId: number; temaId: number }
   | { kind: "evalModulo"; moduloId: number }
   | { kind: "evalFinal" }
-  | { kind: "competencias" };
+  | { kind: "competencias" }
+  | { kind: "imagen" };
 
 // ── Main Editor ───────────────────────────────────────────────
 
@@ -108,6 +110,32 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
   const [selection, setSelection] = useState<Selection>({ kind: "info" });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
+
+
+// Mutation para actualizar el curso
+const [updateCurso] = useUpdateCursoMutation();
+
+// Guardar o reemplazar la imagen de quién imparte el curso
+async function guardarImagenCurso(file: File): Promise<void> {
+  const formData = new FormData();
+
+  formData.append("imagen_imparte", file);
+
+  await updateCurso({
+    id: cursoId,
+    body: formData,
+  }).unwrap();
+}
+
+// Eliminar la imagen de quién imparte el curso
+async function eliminarImagenCurso(): Promise<void> {
+  await updateCurso({
+    id: cursoId,
+    body: {
+      imagen_imparte: null,
+    },
+  }).unwrap();
+}
 
   if (isLoading || !curso) {
     return (
@@ -210,12 +238,15 @@ export default function CursoEditorView({ cursoId }: { cursoId: number }) {
         {/* CENTER */}
         <div className="flex-1 min-w-0 overflow-y-auto">
           <CenterPanel
-            selection={selection}
-            cursoId={cursoId}
-            curso={curso}
-            modulos={modulos ?? []}
-            cats={cats}
-            onSelect={setSelection}
+             selection={selection}
+              cursoId={cursoId}
+              curso={curso}
+              modulos={modulos ?? []}
+              cats={cats}
+              onSelect={setSelection}
+              imagenActual={curso.imagen_imparte ?? null}
+              onGuardarImagen={guardarImagenCurso}
+              onEliminarImagen={eliminarImagenCurso}
           />
         </div>
 
@@ -327,93 +358,127 @@ function EstructuraSidebar({
   }
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="px-3 pt-3 pb-2">
-        <SidebarLeafButton
-          label="Información del curso"
-          active={selection.kind === "info"}
-          onClick={() => onSelect({ kind: "info" })}
-        />
-      </div>
-
-      <div className="px-4 pb-3 flex flex-col gap-2.5 border-b border-gray-100">
-        <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">
-          Estructura del curso
-        </p>
-        {showForm ? (
-          <div className="flex flex-col gap-2">
-            <input
-              autoFocus
-              value={newTitulo}
-              onChange={(e) => setNewTitulo(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleAdd();
-                }
-                if (e.key === "Escape") setShowForm(false);
-              }}
-              placeholder="Título del módulo"
-              aria-label="Título del módulo"
-              className={inputCls}
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={handleAdd}
-                disabled={adding || !newTitulo.trim()}
-                className="flex-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#5B5FEF] rounded-lg disabled:opacity-50 transition-colors"
-              >
-                {adding ? "…" : "Agregar"}
-              </button>
-              <button
-                onClick={() => setShowForm(false)}
-                className="px-3 py-1.5 text-xs text-gray-500 bg-gray-100 rounded-lg transition-colors"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button
-            onClick={() => setShowForm(true)}
-            className="w-full border-[1.5px] border-dashed border-gray-300 text-[#5B5FEF] text-xs font-semibold py-2.5 rounded-lg hover:bg-[#F0F1FF] transition-colors"
-          >
-            + Agregar módulo
-          </button>
-        )}
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1">
-        {ordered.map((m, idx) => (
-          <ModuloNode
-            key={m.id}
-            modulo={m}
-            isFirst={idx === 0}
-            isLast={idx === ordered.length - 1}
-            defaultExpanded={m.id === lastCreatedModuloId}
-            selection={selection}
-            onSelect={onSelect}
-            onMoveUp={() => swapOrden(m, ordered[idx - 1], updateModulo)}
-            onMoveDown={() => swapOrden(m, ordered[idx + 1], updateModulo)}
-            cats={cats}
-          />
-        ))}
-      </div>
-
-      <div className="border-t border-gray-100 px-2.5 py-2 space-y-1">
-        <SidebarLeafButton
-          label="Evaluación final"
-          active={selection.kind === "evalFinal"}
-          onClick={() => onSelect({ kind: "evalFinal" })}
-        />
-        <SidebarLeafButton
-          label="Competencias del curso"
-          active={selection.kind === "competencias"}
-          onClick={() => onSelect({ kind: "competencias" })}
-        />
-      </div>
+  <div className="flex flex-col h-full">
+    {/* INFORMACIÓN DEL CURSO */}
+    <div className="px-3 pt-3 pb-2">
+      <SidebarLeafButton
+        label="Información del curso"
+        active={selection.kind === "info"}
+        onClick={() => onSelect({ kind: "info" })}
+      />
     </div>
-  );
+
+    {/* IMAGEN DE QUIÉN IMPARTE EL CURSO */}
+    <div className="px-4 py-3 flex flex-col gap-2.5 border-b border-gray-100">
+      <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">
+        Imagen de quién imparte
+      </p>
+
+      <button
+        type="button"
+        onClick={() => onSelect({ kind: "imagen" })}
+        className={`w-full border-[1.5px] border-dashed text-xs font-semibold py-2.5 rounded-lg transition-colors ${
+          selection.kind === "imagen"
+            ? "border-[#5B5FEF] bg-[#F0F1FF] text-[#5B5FEF]"
+            : "border-gray-300 text-[#5B5FEF] hover:bg-[#F0F1FF]"
+        }`}
+      >
+        + Agregar imagen
+      </button>
+    </div>
+
+    {/* ESTRUCTURA DEL CURSO */}
+    <div className="px-4 py-3 flex flex-col gap-2.5 border-b border-gray-100">
+      <p className="text-[11px] font-bold tracking-wide text-gray-500 uppercase">
+        Estructura del curso
+      </p>
+
+      {showForm ? (
+        <div className="flex flex-col gap-2">
+          <input
+            autoFocus
+            value={newTitulo}
+            onChange={(e) => setNewTitulo(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAdd();
+              }
+
+              if (e.key === "Escape") {
+                setShowForm(false);
+              }
+            }}
+            placeholder="Título del módulo"
+            aria-label="Título del módulo"
+            className={inputCls}
+          />
+
+          <div className="flex gap-2">
+            <button
+              onClick={handleAdd}
+              disabled={adding || !newTitulo.trim()}
+              className="flex-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#5B5FEF] rounded-lg disabled:opacity-50 transition-colors"
+            >
+              {adding ? "…" : "Agregar"}
+            </button>
+
+            <button
+              onClick={() => setShowForm(false)}
+              className="px-3 py-1.5 text-xs text-gray-500 bg-gray-100 rounded-lg transition-colors"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={() => setShowForm(true)}
+          className="w-full border-[1.5px] border-dashed border-gray-300 text-[#5B5FEF] text-xs font-semibold py-2.5 rounded-lg hover:bg-[#F0F1FF] transition-colors"
+        >
+          + Agregar módulo
+        </button>
+      )}
+    </div>
+
+    {/* LISTA DE MÓDULOS */}
+    <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1">
+      {ordered.map((m, idx) => (
+        <ModuloNode
+          key={m.id}
+          modulo={m}
+          isFirst={idx === 0}
+          isLast={idx === ordered.length - 1}
+          defaultExpanded={m.id === lastCreatedModuloId}
+          selection={selection}
+          onSelect={onSelect}
+          onMoveUp={() =>
+            swapOrden(m, ordered[idx - 1], updateModulo)
+          }
+          onMoveDown={() =>
+            swapOrden(m, ordered[idx + 1], updateModulo)
+          }
+          cats={cats}
+        />
+      ))}
+    </div>
+
+    {/* EVALUACIÓN Y COMPETENCIAS */}
+    <div className="border-t border-gray-100 px-2.5 py-2 space-y-1">
+      <SidebarLeafButton
+        label="Evaluación final"
+        active={selection.kind === "evalFinal"}
+        onClick={() => onSelect({ kind: "evalFinal" })}
+      />
+
+      <SidebarLeafButton
+        label="Competencias del curso"
+        active={selection.kind === "competencias"}
+        onClick={() => onSelect({ kind: "competencias" })}
+      />
+    </div>
+  </div>
+);
 }
 
 function ModuloNode({
@@ -725,6 +790,9 @@ function CenterPanel({
   modulos,
   cats,
   onSelect,
+  imagenActual,
+  onGuardarImagen,
+  onEliminarImagen,
 }: {
   selection: Selection;
   cursoId: number;
@@ -732,6 +800,9 @@ function CenterPanel({
   modulos: Modulo[];
   cats: Cats;
   onSelect: (s: Selection) => void;
+  imagenActual: string | null;
+  onGuardarImagen: (file: File) => Promise<void>;
+  onEliminarImagen: () => Promise<void>;
 }) {
   if (selection.kind === "info") {
     return <InfoLanding curso={curso} />;
@@ -749,6 +820,18 @@ function CenterPanel({
     return (
       <div className="max-w-3xl mx-auto p-6 sm:p-10">
         <CompetenciasSection cursoId={cursoId} cats={cats} />
+      </div>
+    );
+  }
+
+  if (selection.kind === "imagen") {
+    return (
+      <div className="max-w-3xl mx-auto p-6 sm:p-10">
+        <ImagenCursoSection
+          imagenActual={imagenActual}
+          onGuardar={onGuardarImagen}
+          onEliminar={onEliminarImagen}
+        />
       </div>
     );
   }
@@ -1021,6 +1104,193 @@ function LeccionPropertiesPanel({
         </IconBtn>
       </div>
     </div>
+  );
+}
+
+// -- funion par cargar imagenes de quien
+function ImagenCursoSection({
+  imagenActual,
+  onGuardar,
+  onEliminar,
+}: {
+  imagenActual?: string | null;
+  onGuardar: (file: File) => Promise<void>;
+  onEliminar: () => Promise<void>;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(
+    imagenActual || null
+  );
+  const [loading, setLoading] = useState(false);
+
+  function handleImage(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const selected = e.target.files?.[0];
+
+    if (!selected) return;
+
+    setFile(selected);
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      setPreview(reader.result as string);
+    };
+
+    reader.readAsDataURL(selected);
+
+    // Permite volver a seleccionar el mismo archivo
+    e.target.value = "";
+  }
+
+  async function handleGuardar() {
+    if (!file) return;
+
+    try {
+      setLoading(true);
+
+      await onGuardar(file);
+
+      setFile(null);
+
+      await Swal.fire({
+        icon: "success",
+        title: "Imagen guardada",
+        text: "La imagen se guardó correctamente.",
+        timer: 1500,
+        showConfirmButton: false,
+      });
+    } catch {
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo guardar",
+        text: "Ocurrió un error al guardar la imagen.",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleEliminar() {
+    const result = await Swal.fire({
+      icon: "warning",
+      title: "¿Eliminar imagen?",
+      text: "La imagen dejará de mostrarse en el curso.",
+      showCancelButton: true,
+      confirmButtonText: "Sí, eliminar",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#dc2626",
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      setLoading(true);
+
+      await onEliminar();
+
+      setFile(null);
+      setPreview(null);
+
+      await Swal.fire({
+        icon: "success",
+        title: "Imagen eliminada",
+        timer: 1500,
+        showConfirmButton: false,
+      });
+    } catch {
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo eliminar la imagen",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <SectionCard
+      title="Quién imparte el curso"
+      icon={Image}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-gray-500">
+          Agrega la imagen que aparecerá cuando el colaborador
+          ingrese al curso.
+        </p>
+
+        <label className="flex flex-col items-center justify-center gap-3 p-8 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-[#5B5FEF] hover:bg-[#F0F1FF] transition-colors">
+
+          {preview ? (
+            <>
+              <img
+                src={preview}
+                alt="Imagen del instructor"
+                className="max-h-72 w-full rounded-lg object-contain"
+              />
+
+              <span className="text-sm font-semibold text-[#5B5FEF]">
+                Cambiar imagen
+              </span>
+            </>
+          ) : (
+            <>
+              <Plus className="w-8 h-8 text-[#5B5FEF]" />
+
+              <span className="text-sm font-semibold text-gray-700">
+                Seleccionar imagen
+              </span>
+
+              <span className="text-xs text-gray-500">
+                PNG, JPG o WEBP
+              </span>
+            </>
+          )}
+
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={handleImage}
+            disabled={loading}
+            className="hidden"
+          />
+        </label>
+
+        {file && (
+          <button
+            type="button"
+            onClick={handleGuardar}
+            disabled={loading}
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg bg-[#5B5FEF] text-white text-sm font-semibold hover:bg-[#4B4FD6] disabled:opacity-50"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Guardando...
+              </>
+            ) : (
+              <>
+                <Check className="w-4 h-4" />
+                Guardar imagen
+              </>
+            )}
+          </button>
+        )}
+
+        {preview && (
+          <button
+            type="button"
+            onClick={handleEliminar}
+            disabled={loading}
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg border border-red-200 text-red-500 text-sm font-semibold hover:bg-red-50 disabled:opacity-50"
+          >
+            <Trash2 className="w-4 h-4" />
+            Eliminar imagen
+          </button>
+        )}
+      </div>
+    </SectionCard>
   );
 }
 

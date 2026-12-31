@@ -46,6 +46,7 @@ export interface CursoPlataforma {
   imagen: string | null;
   banner: string | null;
   status_nombre: string;
+  imagen_imparte: string | null;
   competencias: CompetenciaCurso[];
   inscrito: boolean;
   progreso: {

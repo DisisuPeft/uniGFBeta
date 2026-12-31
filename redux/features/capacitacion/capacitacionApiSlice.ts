@@ -49,13 +49,20 @@ const capacitacionApiSlice = apiSlice.injectEndpoints({
       query: (body) => ({ url: "/capacitacion/cursos/", method: "POST", body }),
       invalidatesTags: [{ type: "Curso", id: "LIST" }],
     }),
-    updateCurso: builder.mutation<Curso, { id: number; body: Partial<CursoForm> }>({
-      query: ({ id, body }) => ({ url: `/capacitacion/cursos/${id}/`, method: "PATCH", body }),
-      invalidatesTags: (_, __, { id }) => [
-        { type: "Curso", id },
-        { type: "Curso", id: "LIST" },
-      ],
-    }),
+    updateCurso: builder.mutation<
+    Curso,
+        { id: number; body: Partial<CursoForm> | FormData }
+      >({
+        query: ({ id, body }) => ({
+          url: `/capacitacion/cursos/${id}/`,
+          method: "PATCH",
+          body,
+        }),
+        invalidatesTags: (_, __, { id }) => [
+          { type: "Curso", id },
+          { type: "Curso", id: "LIST" },
+        ],
+      }),
     deleteCurso: builder.mutation<void, number>({
       query: (id) => ({ url: `/capacitacion/cursos/${id}/`, method: "DELETE" }),
       invalidatesTags: [{ type: "Curso", id: "LIST" }],

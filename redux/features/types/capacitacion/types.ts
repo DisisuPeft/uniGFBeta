@@ -6,16 +6,19 @@ export interface Curso {
   duracion_horas: string;
   imagen: string | null;
   banner: string | null;
+  imagen_imparte: string | null;
   status: number;
   status_nombre: string;
   activo: boolean;
   creado_at: string;
   actualizado_at: string;
 }
+
 export interface CursoForm {
   titulo: string;
   descripcion?: string | null;
   duracion_horas?: string;
+  imagen_imparte?: File | null;
   status?: number;
   activo?: boolean;
 }
